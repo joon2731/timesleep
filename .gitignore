@@ -1,0 +1,21 @@
+# Local configuration and credentials
+.env
+.env.*
+!.env.example
+
+# Python environments and caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+
+# Personal logs and editor state
+*.log
+logs/
+.idea/
+.vscode/
+Thumbs.db
+.DS_Store
+~$*
