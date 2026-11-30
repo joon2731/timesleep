@@ -46,7 +46,7 @@ npm run dev
 | WifiSetup (새 보드 설치) | `#/wifi-setup` | BLE (wifi-setup), 접속 후 /info |
 | Pairing | `#/pair` | /info, /pair |
 | Home | `#/home` | /status, /events, /sessions/current/end |
-| SleepSettings | `#/settings` | /settings |
+| SleepSettings | `#/settings` | /settings. 연결이 끊기면 변경을 모아 두었다가 다음 연결 때 보낸다(ADR-0008) |
 | History | `#/history` | /sessions |
 | SessionDetail | `#/session/:id` | /sessions/{id} |
 | Coaching | `#/coaching` | /sleep-debt, /settings. 수면 도움 정보는 앱 고정 문구(`app/src/sleepTips.ts`) |

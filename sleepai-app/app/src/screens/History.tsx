@@ -7,6 +7,16 @@ import { Card, Loading, OfflineNote, Screen } from '../ui';
 
 const PERIODS = [7, 14];
 
+// 연결된 동안 목록에 있는 세션 상세를 미리 받아 둔다. 연결이 끊겨도 상세를 열 수 있게 (메모리에만 둔다)
+async function prefetchDetails(days: DaySummary[]) {
+  for (const day of days) {
+    for (const s of day.sessions) {
+      if (cached(`/sessions/${s.id}`)) continue;
+      try { await board.session(s.id); } catch { return; } // 끊기면 멈춘다
+    }
+  }
+}
+
 export default function History() {
   const [period, setPeriod] = useState(7);
   const [days, setDays] = useState<DaySummary[] | null>(() => cached<{ days: DaySummary[] }>('/sessions?days=7')?.days ?? null);
@@ -15,7 +25,9 @@ export default function History() {
   useEffect(() => {
     setError(null);
     setDays(cached<{ days: DaySummary[] }>(`/sessions?days=${period}`)?.days ?? null);
-    board.sessions(period).then((r) => setDays(r.days)).catch((e) => setError(e.message));
+    board.sessions(period)
+      .then((r) => { setDays(r.days); prefetchDetails(r.days); })
+      .catch((e) => setError(e.message));
   }, [period]);
 
   return (

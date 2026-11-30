@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { board, cached, clearCached, dev, store, useConn } from '../api';
+import { clearPending } from '../pendingSettings';
 import { hm, STATE_TEXT } from '../format';
 import type { BoardInfo, BoardState, Status } from '../types';
 import { Card, OfflineNote, Row, Screen } from '../ui';
@@ -23,6 +24,7 @@ export default function DeviceInfo() {
     try { await board.unpair(); } catch { /* 보드가 꺼져 있어도 앱 쪽 연결 정보는 지운다 */ }
     store.token = null;
     clearCached();
+    clearPending();
     nav('/search', { replace: true });
   };
 

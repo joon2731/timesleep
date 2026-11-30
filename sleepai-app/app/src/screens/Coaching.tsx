@@ -3,6 +3,8 @@ import { board, cached, useConn } from '../api';
 import { dateLabel, fmtMin } from '../format';
 import type { SleepDebt } from '../types';
 import { TIPS_TITLE, tipsFor } from '../sleepTips';
+import { queueSettings } from '../pendingSettings';
+import { ApiError } from '../api';
 import { Card, Loading, NonMedical, OfflineNote, Screen } from '../ui';
 
 // 설계서 9.2의 상황별 문구
@@ -32,11 +34,18 @@ export default function Coaching() {
   const accept = async () => {
     if (!d.suggestion) return;
     setBusy(true);
+    const goal = d.suggestion.new_goal_minutes;
+    const later = () => {
+      queueSettings({ goal_minutes: goal });
+      setAnswer(`보드와 연결되면 목표를 ${fmtMin(goal)}으로 바꿀게요.`);
+    };
     try {
-      await board.saveSettings({ goal_minutes: d.suggestion.new_goal_minutes });
-      setAnswer(`목표를 ${fmtMin(d.suggestion.new_goal_minutes)}으로 바꿨어요.`);
+      if (!conn.online) { later(); return; }
+      await board.saveSettings({ goal_minutes: goal });
+      setAnswer(`목표를 ${fmtMin(goal)}으로 바꿨어요.`);
     } catch (e) {
-      setAnswer(e instanceof Error ? e.message : '바꾸지 못했어요');
+      if (e instanceof ApiError && e.status === 0) later();
+      else setAnswer(e instanceof Error ? e.message : '바꾸지 못했어요');
     } finally {
       setBusy(false);
     }
@@ -85,7 +94,7 @@ export default function Coaching() {
           </div>
           {answer ? <p className="ok">{answer}</p> : (
             <div className="btn-row">
-              <button className="btn primary" disabled={busy || !conn.online} onClick={accept}>늘리기</button>
+              <button className="btn primary" disabled={busy} onClick={accept}>늘리기</button>
               <button className="btn" disabled={busy} onClick={() => setAnswer('목표를 그대로 뒀어요.')}>
                 그대로 두기
               </button>

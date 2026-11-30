@@ -18,6 +18,9 @@ export default function SessionDetail() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    // 다른 세션으로 옮기면 그 세션의 마지막 값으로 바꾼다 (같은 화면이 재사용된다)
+    setS(id ? cached<Detail>(`/sessions/${id}`) : null);
+    setError(null);
     if (id) board.session(id).then(setS).catch((e) => setError(e.message));
   }, [id]);
 

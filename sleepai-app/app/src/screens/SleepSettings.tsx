@@ -1,21 +1,28 @@
 import { useEffect, useState } from 'react';
-import { board, cached, useConn } from '../api';
+import { ApiError, board, cached, useConn } from '../api';
+import { diffSettings, onPendingResult, queueSettings, usePending, withPending } from '../pendingSettings';
 import { fmtMin } from '../format';
 import type { Settings } from '../types';
 import { Card, Loading, OfflineNote, Screen } from '../ui';
 
 export default function SleepSettings() {
   const conn = useConn();
-  const [saved, setSaved] = useState<Settings | null>(() => cached<Settings>('/settings'));
-  const [form, setForm] = useState<Settings | null>(() => cached<Settings>('/settings'));
+  const pending = usePending();
+  const initial = () => { const c = cached<Settings>('/settings'); return c ? withPending(c) : null; };
+  const [saved, setSaved] = useState<Settings | null>(initial);
+  const [form, setForm] = useState<Settings | null>(initial);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     board.settings()
-      .then((s) => { setSaved(s); setForm(s); })
+      .then((s) => { const v = withPending(s); setSaved(v); setForm(v); })
       .catch((e) => setLoadError(e.message));
+    // 대기 중이던 변경이 보드에 반영되면 보드 값으로 맞춘다
+    return onPendingResult((r) => {
+      if (r.kind === 'synced') { setSaved(r.settings); setForm(r.settings); }
+    });
   }, []);
 
   if (!form || !saved) {
@@ -27,16 +34,25 @@ export default function SleepSettings() {
   const windowInvalid = form.wake_earliest > form.wake_latest;
 
   // 보드의 성공 응답을 받은 뒤에만 저장 완료로 표시한다
+  // 연결이 끊겼으면 바뀐 항목을 모아 두고, 다음에 보드와 연결되면 보낸다 (ADR-0008)
+  const keepForLater = () => {
+    queueSettings(diffSettings(saved, form));
+    setSaved(form);
+    setResult({ ok: true, text: '보드와 연결되면 반영할게요. 그 전까지 알람은 이전 설정으로 동작해요.' });
+  };
+
   const save = async () => {
     setBusy(true);
     setResult(null);
     try {
+      if (!conn.online) { keepForLater(); return; }
       const s = await board.saveSettings(form);
       setSaved(s);
       setForm(s);
       setResult({ ok: true, text: '보드에 저장했어요.' });
     } catch (e) {
-      setResult({ ok: false, text: e instanceof Error ? e.message : '저장하지 못했어요' });
+      if (e instanceof ApiError && e.status === 0) keepForLater();
+      else setResult({ ok: false, text: e instanceof Error ? e.message : '저장하지 못했어요' });
     } finally {
       setBusy(false);
     }
@@ -94,12 +110,14 @@ export default function SleepSettings() {
 
       <button
         className="btn primary big"
-        disabled={!dirty || busy || !conn.online || windowInvalid}
+        disabled={!dirty || busy || windowInvalid}
         onClick={save}
       >
-        {busy ? '저장하는 중…' : '저장'}
+        {busy ? '저장하는 중…' : conn.online ? '저장' : '연결되면 반영하기'}
       </button>
-      {!conn.online && <p className="muted center">연결이 끊긴 동안에는 저장할 수 없어요.</p>}
+      {pending && !result && (
+        <p className="muted center">보드에 아직 반영되지 않은 변경이 있어요. 연결되면 자동으로 반영돼요.</p>
+      )}
       {result && <p className={result.ok ? 'ok center' : 'error center'}>{result.text}</p>}
     </Screen>
   );

@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { board, cached, store, useConn } from '../api';
 import { dateLabelFromIso, fmtMin, hm, STATE_TEXT } from '../format';
 import type { Status } from '../types';
+import { usePending } from '../pendingSettings';
 import { Card, Loading, NonMedical, OfflineNote, Screen } from '../ui';
 
 export default function Home() {
@@ -10,6 +11,7 @@ export default function Home() {
   const [st, setSt] = useState<Status | null>(() => cached<Status>('/status'));
   const [msg, setMsg] = useState<string | null>(null);
   const [ending, setEnding] = useState(false);
+  const pending = usePending();
 
   // 화면이 열려 있는 동안만 /status를 수 초마다 조회한다
   const load = async () => {
@@ -43,6 +45,12 @@ export default function Home() {
         {deviceId} · {conn.online ? '연결됨' : '연결 끊김'}
       </p>
       <OfflineNote />
+      {pending && (
+        <Card tone="tint">
+          보드에 아직 반영되지 않은 설정 변경이 있어요. 연결되면 자동으로 반영돼요.
+          아래 알람은 보드의 현재 설정 기준이에요.
+        </Card>
+      )}
       {!st ? <Loading error={conn.online ? null : '보드에 연결할 수 없어요'} /> : (
         <>
           {!st.calibration.has_profile && (

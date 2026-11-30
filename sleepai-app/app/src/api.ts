@@ -63,6 +63,7 @@ const lastOk = new Map<string, unknown>();
 export function cached<T>(path: string): T | null {
   return (lastOk.get(path) as T | undefined) ?? null;
 }
+export function setCached(path: string, data: unknown) { lastOk.set(path, data); }
 /** 다른 보드로 바꾸거나 연결을 해제하면 지운다 */
 export function clearCached() { lastOk.clear(); }
 

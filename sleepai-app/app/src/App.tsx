@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { board, onSignal, store, useConn } from './api';
 import { relocate, remember } from './discovery';
+import { flushPending, onPendingResult } from './pendingSettings';
 import { fmtMin, hm } from './format';
 import type { BoardEvent } from './types';
 import Setup from './screens/Setup';
@@ -94,6 +95,12 @@ export default function App() {
     const id = setInterval(attempt, 60000);
     return () => { ctrl.abort(); clearTimeout(first); clearInterval(id); };
   }, [connected, online]);
+
+  // 연결이 끊긴 동안 바꾼 설정은 보드와 다시 연결되면 보낸다 (ADR-0008)
+  useEffect(() => { if (connected && online) flushPending(); }, [connected, online]);
+  useEffect(() => onPendingResult((r) => setToast(r.kind === 'synced'
+    ? '연결이 끊긴 동안 바꾼 설정을 보드에 반영했어요'
+    : `보드가 설정 변경을 받지 않았어요: ${r.message}`)), []);
 
   useEffect(() => {
     if (!toast) return;
