@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { board, useConn } from '../api';
+import { board, cached, useConn } from '../api';
 import { dateLabel, fmtMin } from '../format';
 import type { SleepDebt } from '../types';
 import { TIPS_TITLE, tipsFor } from '../sleepTips';
@@ -15,7 +15,7 @@ const MESSAGE: Record<SleepDebt['status'], string> = {
 
 export default function Coaching() {
   const conn = useConn();
-  const [d, setD] = useState<SleepDebt | null>(null);
+  const [d, setD] = useState<SleepDebt | null>(() => cached<SleepDebt>('/sleep-debt'));
   const [error, setError] = useState<string | null>(null);
   const [showHow, setShowHow] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);

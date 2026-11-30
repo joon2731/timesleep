@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { board, dev, store, useConn } from '../api';
+import { board, cached, clearCached, dev, store, useConn } from '../api';
 import { hm, STATE_TEXT } from '../format';
 import type { BoardInfo, BoardState, Status } from '../types';
 import { Card, OfflineNote, Row, Screen } from '../ui';
@@ -10,8 +10,8 @@ const STATES: BoardState[] = ['AWAY', 'IN_BED_AWAKE', 'ASLEEP', 'SENSOR_ERROR'];
 export default function DeviceInfo() {
   const nav = useNavigate();
   const conn = useConn();
-  const [info, setInfo] = useState<BoardInfo | null>(null);
-  const [st, setSt] = useState<Status | null>(null);
+  const [info, setInfo] = useState<BoardInfo | null>(() => cached<BoardInfo>('/info'));
+  const [st, setSt] = useState<Status | null>(() => cached<Status>('/status'));
   const [note, setNote] = useState<string | null>(null);
 
   const load = async () => {
@@ -22,6 +22,7 @@ export default function DeviceInfo() {
   const disconnect = async () => {
     try { await board.unpair(); } catch { /* 보드가 꺼져 있어도 앱 쪽 연결 정보는 지운다 */ }
     store.token = null;
+    clearCached();
     nav('/search', { replace: true });
   };
 

@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { board, store, useConn } from '../api';
+import { board, cached, store, useConn } from '../api';
 import { dateLabelFromIso, fmtMin, hm, STATE_TEXT } from '../format';
 import type { Status } from '../types';
 import { Card, Loading, NonMedical, OfflineNote, Screen } from '../ui';
 
 export default function Home() {
   const conn = useConn();
-  const [st, setSt] = useState<Status | null>(null);
+  const [st, setSt] = useState<Status | null>(() => cached<Status>('/status'));
   const [msg, setMsg] = useState<string | null>(null);
   const [ending, setEnding] = useState(false);
 

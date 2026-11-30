@@ -1,7 +1,7 @@
 // 보드 찾기 (연결 구현 계획 1단계).
 // 브라우저는 멀티캐스트(mDNS·SSDP)를 못 쓰므로 후보 주소마다 GET /info를 짧은 타임아웃으로 부른다.
 // 네이티브 단계에서는 이 파일만 mDNS 검색으로 바꾼다. 화면은 discover()/relocate()만 쓴다.
-import { defaultAddr, store } from './api';
+import { clearCached, defaultAddr, store } from './api';
 import type { BoardInfo } from './types';
 
 /** 어떤 후보에서 찾았는지. 앞쪽일수록 우선한다 */
@@ -151,6 +151,7 @@ export async function relocate(deviceId: string, signal?: AbortSignal): Promise<
 
 /** 고른 보드를 앱에 기억한다. 주소와 함께 다시 찾을 때 쓸 device_id·호스트 이름도 저장한다 */
 export function remember(addr: string, info: BoardInfo) {
+  if (store.deviceId && store.deviceId !== info.device_id) clearCached();
   store.addr = addr;
   store.deviceId = info.device_id;
   store.host = info.hostname ?? null;

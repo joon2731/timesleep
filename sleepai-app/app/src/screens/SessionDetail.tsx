@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { board } from '../api';
+import { board, cached } from '../api';
 import { dateLabel, fmtMin, hm } from '../format';
 import type { EpochLabel, SessionDetail as Detail } from '../types';
 import { Card, Loading, OfflineNote, Row, Screen } from '../ui';
@@ -14,7 +14,7 @@ const LEGEND: { label: EpochLabel; text: string }[] = [
 
 export default function SessionDetail() {
   const { id } = useParams();
-  const [s, setS] = useState<Detail | null>(null);
+  const [s, setS] = useState<Detail | null>(() => (id ? cached<Detail>(`/sessions/${id}`) : null));
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {

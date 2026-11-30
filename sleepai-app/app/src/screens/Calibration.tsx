@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { board, useConn } from '../api';
+import { board, cached, useConn } from '../api';
 import { hm } from '../format';
 import type { Calibration as Calib } from '../types';
 import { Card, Loading, OfflineNote, Screen } from '../ui';
 
 export default function Calibration() {
   const conn = useConn();
-  const [c, setC] = useState<Calib | null>(null);
+  const [c, setC] = useState<Calib | null>(() => cached<Calib>('/calibration'));
   const [install, setInstall] = useState({ height_m: 1.0, distance_m: 1.0, angle_deg: 45 });
   const [error, setError] = useState<string | null>(null);
 

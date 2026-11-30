@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react';
-import { board, useConn } from '../api';
+import { board, cached, useConn } from '../api';
 import { fmtMin } from '../format';
 import type { Settings } from '../types';
 import { Card, Loading, OfflineNote, Screen } from '../ui';
 
 export default function SleepSettings() {
   const conn = useConn();
-  const [saved, setSaved] = useState<Settings | null>(null);
-  const [form, setForm] = useState<Settings | null>(null);
+  const [saved, setSaved] = useState<Settings | null>(() => cached<Settings>('/settings'));
+  const [form, setForm] = useState<Settings | null>(() => cached<Settings>('/settings'));
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);

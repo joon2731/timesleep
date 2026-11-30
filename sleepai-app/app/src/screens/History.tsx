@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { board } from '../api';
+import { board, cached } from '../api';
 import { dateLabel, fmtMin } from '../format';
 import type { DaySummary } from '../types';
 import { Card, Loading, OfflineNote, Screen } from '../ui';
@@ -9,11 +9,12 @@ const PERIODS = [7, 14];
 
 export default function History() {
   const [period, setPeriod] = useState(7);
-  const [days, setDays] = useState<DaySummary[] | null>(null);
+  const [days, setDays] = useState<DaySummary[] | null>(() => cached<{ days: DaySummary[] }>('/sessions?days=7')?.days ?? null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setError(null);
+    setDays(cached<{ days: DaySummary[] }>(`/sessions?days=${period}`)?.days ?? null);
     board.sessions(period).then((r) => setDays(r.days)).catch((e) => setError(e.message));
   }, [period]);
 

@@ -56,6 +56,16 @@ export function useConn(): Conn {
   );
 }
 
+// ---- 마지막으로 받은 값 (설계서 3장: 연결이 끊기면 마지막 값을 보여준다)
+// 메모리에만 둔다. 앱을 끄면 사라진다. 앱은 기록을 저장하지 않는다(설계서 3장·10장).
+
+const lastOk = new Map<string, unknown>();
+export function cached<T>(path: string): T | null {
+  return (lastOk.get(path) as T | undefined) ?? null;
+}
+/** 다른 보드로 바꾸거나 연결을 해제하면 지운다 */
+export function clearCached() { lastOk.clear(); }
+
 // ---- 앱 전체가 반응해야 하는 응답: 401(페어링으로), 426(업데이트 안내)
 
 type Signal = 'unauthorized' | 'upgrade';
@@ -96,7 +106,11 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
 
   if (!opts.base) setConn({ online: true, lastOkAt: Date.now() });
   if (res.status === 204) return undefined as T;
-  if (res.ok) return (await res.json()) as T;
+  if (res.ok) {
+    const data = (await res.json()) as T;
+    if ((opts.method ?? 'GET') === 'GET' && !opts.base) lastOk.set(path, data);
+    return data;
+  }
 
   let detail = `요청 실패 (${res.status})`;
   try { const j = await res.json(); if (typeof j.detail === 'string') detail = j.detail; } catch { /* 본문 없음 */ }
