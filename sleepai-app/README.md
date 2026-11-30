@@ -49,7 +49,7 @@ npm run dev
 | SleepSettings | `#/settings` | /settings |
 | History | `#/history` | /sessions |
 | SessionDetail | `#/session/:id` | /sessions/{id} |
-| Coaching | `#/coaching` | /sleep-debt, /settings |
+| Coaching | `#/coaching` | /sleep-debt, /settings. 수면 도움 정보는 앱 고정 문구(`app/src/sleepTips.ts`) |
 | Calibration | `#/calibration` | /calibration |
 | DeviceInfo | `#/device` | /info, /status, /pair |
 
@@ -57,7 +57,7 @@ npm run dev
 
 ## 프로토타입에서 실제와 다른 점
 
-- **페어링**: 코드 입력 없이 바로 토큰을 받는다.
+- **페어링**: 코드 입력 없이 바로 토큰을 받는다. 화면의 '코드 입력 생략' 안내 카드는 시연을 위해 지웠다(2026-12-01). 코드 검사는 연결 계획 2단계에서 붙인다.
 - **기기 찾기**: 웹에서는 mDNS 검색이 안 돼서 마지막 주소, 기본 주소(같은 호스트의 8000번), `<호스트 이름>.local`, 같은 `/24` 대역 훑기, IP 직접 입력 순으로 찾는다(`app/src/discovery.ts`). 보드 호스트 이름 후보는 `VITE_BOARD_HOSTS=이름1,이름2 npm run dev`처럼 넣을 수 있다. 연결이 끊기면 같은 `device_id`의 보드를 다시 찾아 주소를 고친다.
 - **알람**: 울림 화면만 있다. 백그라운드 실행, 소리, 잠금 화면 표시는 없다.
 - **설치 보정**: 단계 시간을 5초·5초·8초로 줄였고 항상 통과한다. 측정 절차는 미확정이다.

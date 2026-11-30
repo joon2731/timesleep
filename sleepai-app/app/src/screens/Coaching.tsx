@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { board, useConn } from '../api';
 import { dateLabel, fmtMin } from '../format';
 import type { SleepDebt } from '../types';
+import { TIPS_TITLE, tipsFor } from '../sleepTips';
 import { Card, Loading, NonMedical, OfflineNote, Screen } from '../ui';
 
 // 설계서 9.2의 상황별 문구
@@ -19,6 +20,7 @@ export default function Coaching() {
   const [showHow, setShowHow] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [allTips, setAllTips] = useState(false);
 
   useEffect(() => {
     board.sleepDebt().then(setD).catch((e) => setError(e.message));
@@ -91,6 +93,20 @@ export default function Coaching() {
           )}
         </Card>
       )}
+      <Card label={TIPS_TITLE[d.status]}>
+        {tipsFor(d.status).slice(0, allTips ? undefined : 3).map((t) => (
+          <div key={t.id} className="tip">
+            <div className="strong">{t.title}</div>
+            <div className="muted small">{t.body}</div>
+          </div>
+        ))}
+        <button className="link" onClick={() => setAllTips(!allTips)}>
+          {allTips ? '접기' : '더 보기'} ›
+        </button>
+        <p className="muted small">
+          일반적인 수면 습관 안내예요. 잠 문제가 오래 이어지면 전문가와 상담해 보세요.
+        </p>
+      </Card>
       <NonMedical />
     </Screen>
   );

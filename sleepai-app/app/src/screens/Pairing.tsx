@@ -48,10 +48,6 @@ export default function Pairing() {
           <p className="muted">{error ?? '보드 정보를 불러오는 중…'}</p>
         )}
       </Card>
-      <Card tone="tint" label="테스트 안내">
-        프로토타입에서는 페어링 코드 입력을 생략하고 바로 연결해요.
-        실제 앱에서는 보드 라벨의 코드를 넣어야 토큰을 받아요.
-      </Card>
       {info && error && <p className="error">{error}</p>}
       <button className="btn primary big" disabled={!info || busy} onClick={pair}>
         {busy ? '연결 중…' : '연결하기'}

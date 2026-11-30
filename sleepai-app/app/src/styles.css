@@ -209,3 +209,8 @@ input[type='number'] { width: 96px; text-align: right; }
 .alarm-reason { color: var(--muted); margin-bottom: 16px; }
 .alarm .btn.big { max-width: 320px; }
 .alarm-note { color: var(--muted); font-size: 12px; max-width: 300px; margin-top: 12px; }
+
+/* 코칭 화면 수면 도움 정보 */
+.tip { padding: 10px 0; border-bottom: 1px solid var(--line, #e5e5ef); }
+.tip:last-of-type { border-bottom: none; }
+.tip .small { margin-top: 2px; line-height: 1.45; }
