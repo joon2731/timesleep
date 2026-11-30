@@ -78,22 +78,32 @@ http://localhost:8000/docs 에서 전체 목록을 볼 수 있다.
 
 ## Android·iOS 앱으로 만들기 (Capacitor)
 
-Android Studio(Android)와 Xcode가 있는 Mac(iOS)이 필요하다.
+Capacitor 8을 쓴다(2026-12-01, BLE 플러그인이 8.x에서만 Swift Package Manager를 지원해서 7에서 올림).
+iOS는 Xcode 26 이상이 있는 Mac, Android는 Android Studio가 필요하다.
+
+iOS 프로젝트(`app/ios`)는 저장소에 들어 있다(Info.plist 권한 설정 포함). 의존성은 Swift Package Manager로 받으므로 CocoaPods는 필요 없다.
 
 ```bash
 cd app
-npm run build
-npx cap add android      # 처음 한 번
-npx cap add ios          # 처음 한 번, Mac에서
-npx cap sync             # 웹 코드를 바꿀 때마다 (npm run cap:sync)
-npx cap open android     # 또는 npx cap open ios
+npm install
+npm run cap:sync         # 웹 빌드 후 ios에 복사. 웹 코드를 바꿀 때마다
+npx cap open ios         # Xcode에서 열기
+npx cap add android      # Android는 아직 프로젝트가 없다. 처음 한 번
+```
+
+명령줄로 시뮬레이터용 빌드만 확인하려면:
+
+```bash
+xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' build
 ```
 
 - 폰 앱에서 `localhost`는 폰 자신이다. 기기 찾기 화면에서 PC의 IP를 직접 넣는다.
 - Android는 `capacitor.config.ts`의 `androidScheme: 'http'`, `cleartext: true`로 보드의 일반 HTTP 요청을 허용했다.
-- iOS는 `ios/App/App/Info.plist`에 로컬 네트워크 HTTP 허용(`NSAppTransportSecurity` → `NSAllowsLocalNetworking`)과
-  로컬 네트워크 사용 설명(`NSLocalNetworkUsageDescription`), 블루투스 사용 설명(`NSBluetoothAlwaysUsageDescription`)을 넣어야 한다.
+- iOS `ios/App/App/Info.plist`에는 로컬 네트워크 HTTP 허용(`NSAppTransportSecurity` → `NSAllowsLocalNetworking`),
+  로컬 네트워크 사용 설명(`NSLocalNetworkUsageDescription`), 블루투스 사용 설명(`NSBluetoothAlwaysUsageDescription`)을 넣어 두었다.
   블루투스 설명이 없으면 새 보드 설치 화면에서 앱이 종료된다. iOS 시뮬레이터에서는 블루투스가 안 되므로 실기기로 시험한다.
+- iOS 시뮬레이터에서 `localhost`는 Mac이다. Mac에서 가짜 보드 서버를 켜 두면 기본 주소로 바로 잡힌다.
 
 ## 네이티브로 붙여야 하는 것
 

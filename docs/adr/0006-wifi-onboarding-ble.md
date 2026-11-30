@@ -45,7 +45,7 @@ Bluetooth(Core Bluetooth)는 이 표의 별도 기능 항목이 아니며, Info.
 
 ## 결과와 후속 확인
 
-- 앱: [`@capacitor-community/bluetooth-le`](https://github.com/capacitor-community/bluetooth-le) 7.x(Capacitor 7용). iOS 시뮬레이터에서는 BLE가 동작하지 않아 실기기로만 시험한다. 사용자가 첫 권한 요청을 거부하면 앱 안에서 다시 요청할 수 없고 설정 앱으로 안내해야 한다.
+- 앱: [`@capacitor-community/bluetooth-le`](https://github.com/capacitor-community/bluetooth-le) 8.x(Capacitor 8용, SPM 지원). 7.x는 SPM을 지원하지 않아 앱을 Capacitor 8로 올렸다(2026-12-01). iOS 시뮬레이터에서는 BLE가 동작하지 않아 실기기로만 시험한다. 사용자가 첫 권한 요청을 거부하면 앱 안에서 다시 요청할 수 없고 설정 앱으로 안내해야 한다.
 - 보드: BlueZ 위의 Python GATT 서버와 `nmcli` Wi-Fi 접속. **Pi Zero 2 W에서 Python BLE 서버가 안정적으로 도는지 아직 확인하지 않았다.** 확정 전 첫 검증 항목이다.
 - 보안: BLE로 Wi-Fi 비밀번호가 오간다. 페어링 코드로 세션을 인증하는 범위와 암호화 방식은 미정이다(SER-001).
 - 구현(2026-12-01): 보드 [`sleepai-app/wifi-setup`](../../sleepai-app/wifi-setup/README.md), 앱 `#/wifi-setup`. 프로토콜과 화면은 시험했고 BLE 실기기 확인은 전이다 — [연결 계획 6단계](../APP_BOARD_CONNECTION_PLAN.md#6단계--처음-설치-wi-fi-설정-ble-제안).

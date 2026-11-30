@@ -25,3 +25,4 @@
 - Android는 보드의 일반 HTTP를 허용한다(`androidScheme: 'http'`, `cleartext: true`). iOS는 Info.plist에 `NSAllowsLocalNetworking`과 `NSLocalNetworkUsageDescription`을 넣는다.
 - 프로토타입: [sleepai-app/app](../../sleepai-app/README.md). 2026-12-01 기준 웹으로만 실행했고, Android·iOS 네이티브 프로젝트는 아직 없다.
 - Android 최소 버전은 미결이다.
+- 2026-12-01 Capacitor 7 → 8로 올렸다. BLE 플러그인의 Swift Package Manager 지원 때문이다([연결 계획 5단계](../APP_BOARD_CONNECTION_PLAN.md#5단계--ios-네이티브-mac)). iOS 프로젝트(`app/ios`)를 만들어 저장소에 넣었다.

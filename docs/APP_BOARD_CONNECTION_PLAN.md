@@ -78,15 +78,17 @@
 
 ### 5단계 — iOS 네이티브 (Mac)
 
-1. Mac 준비: Xcode 16 이상(Capacitor 7 요구), Node.js LTS, Xcode에 Apple ID 추가.
-2. `npm run build` → `npx cap add ios --packagemanager SPM` → `npx cap open ios`.
-3. `ios/App/App/Info.plist`: `NSAppTransportSecurity` → `NSAllowsLocalNetworking`, `NSLocalNetworkUsageDescription`. mDNS를 붙이면 `NSBonjourServices`에 서비스 이름 추가.
+1. Mac 준비: Xcode 26 이상, Node.js 22 이상(Capacitor 8 요구), Xcode에 Apple ID 추가.
+2. iOS 프로젝트는 만들어 저장소에 넣었다(2026-12-01, `app/ios`, Swift Package Manager). 팀원은 `npm install` → `npm run cap:sync` → `npx cap open ios`.
+   - Capacitor 7 → 8로 올렸다. BLE 플러그인(`@capacitor-community/bluetooth-le`)이 7.x에는 `Package.swift`가 없어 SPM 프로젝트에 들어가지 않고, 8.x부터 SPM을 지원한다. Capacitor CLI 7.6.10·7.6.11에는 `--packagemanager SPM`을 무시하고 CocoaPods를 요구하는 문제도 있었다.
+3. `ios/App/App/Info.plist`: `NSAppTransportSecurity` → `NSAllowsLocalNetworking`, `NSLocalNetworkUsageDescription`, `NSBluetoothAlwaysUsageDescription`을 넣었다. mDNS를 붙이면 `NSBonjourServices`에 서비스 이름 추가.
 4. Signing에서 Personal Team 선택(번들 ID가 겹치면 변경), 아이폰 개발자 모드 켜기, 설치 후 기기 관리에서 개발자 신뢰.
 5. 이어서 붙일 것:
-   - **mDNS 검색:** 보드가 mDNS 서비스를 광고하고(서비스 이름 미정, 예: `_sleepai._tcp`), 앱은 Capacitor 플러그인으로 찾는다. 플러그인은 Capacitor 7 지원 여부를 확인해 고른다.
+   - **mDNS 검색:** 보드가 mDNS 서비스를 광고하고(서비스 이름 미정, 예: `_sleepai._tcp`), 앱은 Capacitor 플러그인으로 찾는다. 플러그인은 Capacitor 8과 SPM 지원 여부를 확인해 고른다.
    - **토큰 암호화 저장:** iOS Keychain 플러그인으로 옮긴다.
 
-- 위험: iOS 앱 화면은 `capacitor://localhost`에서 열려 `http://<보드 IP>` 요청이 막힐 수 있다(혼합 콘텐츠·CORS). 막히면 CapacitorHttp로 요청을 네이티브로 보낸다. 이때 `api.ts`의 4초 타임아웃(AbortController)이 동작하는지 확인한다. **실기기에서 확인 전이다.**
+- 시뮬레이터 확인(2026-12-01, iPhone 17 Pro, iOS 26.5): 앱 실행 → 기기 찾기에서 Mac의 가짜 보드 서버(`localhost:8000`)를 찾음 → 페어링 → 홈 화면 표시. 새 보드 설치 화면에서 BLE 플러그인이 불리고, 시뮬레이터라 '블루투스를 쓸 수 없어요'가 뜬다(앱 종료 없음).
+- 위험: iOS 앱 화면은 `capacitor://localhost`에서 열린다. 시뮬레이터에서 `http://localhost:8000` 요청은 됐지만, 실기기에서 `http://<보드 IP>`(같은 Wi-Fi의 사설 IP) 요청이 되는지는 **확인 전이다**. 막히면 CapacitorHttp로 요청을 네이티브로 보낸다. 이때 `api.ts`의 4초 타임아웃(AbortController)이 동작하는지 확인한다.
 
 ### 6단계 — 처음 설치: Wi-Fi 설정 (BLE, 제안)
 
@@ -94,7 +96,7 @@
 
 1. **먼저 검증:** Pi Zero 2 W에서 Python BLE GATT 서버(BlueZ)가 광고·연결·쓰기를 안정적으로 하는지, BLE와 Wi-Fi가 함께 동작하는지 확인한다. 안 되면 SoftAP 안으로 돌아간다.
 2. **보드:** 저장된 Wi-Fi에 연결하지 못하면 BLE 광고(`sleepai-XXXX`)를 시작한다. 페어링 코드 확인 → 주변 Wi-Fi 검색 목록 전달(2.4GHz) → Wi-Fi 이름·비밀번호 받기 → `nmcli`로 접속 → 결과·IP 주소·`device_id` 회신. 연결되면 BLE 광고를 멈춘다.
-3. **앱:** Setup 다음에 '새 기기 설치' 흐름을 둔다. `@capacitor-community/bluetooth-le` 7.x로 보드를 찾고, 코드 입력 → Wi-Fi 선택 → 비밀번호 입력 → 결과 표시. 받은 주소와 `device_id`를 저장하고 Pairing으로 넘어간다. 이미 Wi-Fi에 있는 보드는 지금처럼 기기 찾기로 간다.
+3. **앱:** Setup 다음에 '새 기기 설치' 흐름을 둔다. `@capacitor-community/bluetooth-le` 8.x로 보드를 찾고, 코드 입력 → Wi-Fi 선택 → 비밀번호 입력 → 결과 표시. 받은 주소와 `device_id`를 저장하고 Pairing으로 넘어간다. 이미 Wi-Fi에 있는 보드는 지금처럼 기기 찾기로 간다.
 4. **iOS 설정:** Info.plist에 `NSBluetoothAlwaysUsageDescription`. 시뮬레이터에서는 BLE가 안 되므로 실기기로만 시험한다. 첫 권한 요청을 거부하면 설정 앱으로 안내한다.
 
 - 확인: 초기화한 보드를 아이폰 앱만으로 집 Wi-Fi에 붙이고 홈 화면까지 간다. 틀린 비밀번호, 5GHz 전용 망, 틀린 페어링 코드에서 이유를 알려 준다.
