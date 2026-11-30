@@ -24,7 +24,7 @@ export type AuthResult =
   | { op: 'auth'; ok: false; error: 'locked'; retry_after: number };
 export type ConnectResult =
   | { op: 'connect'; status: 'connected'; ssid: string; ip: string | null; port: number; device_id: string }
-  | { op: 'connect'; status: 'failed'; ssid?: string; error: string };
+  | { op: 'connect'; status: 'failed'; ssid?: string; error: string; detail?: string };
 
 type Msg = { op?: string | null; error?: string; status?: string; [k: string]: unknown };
 

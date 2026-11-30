@@ -104,7 +104,8 @@ export default function WifiSetup() {
     const r = await link.connect(target.ssid, pw).catch((e) => { setStep('password'); throw e; });
     if (r.status === 'failed') {
       setStep(r.error === 'auth_failed' || r.error === 'bad_password' ? 'password' : 'networks');
-      setError(connectErrorText(r.error));
+      // 이유를 모를 때는 보드가 보낸 nmcli 원문을 함께 보여 준다
+      setError(connectErrorText(r.error) + (r.error === 'unknown' && r.detail ? ` ${r.detail}` : ''));
       return;
     }
     if (!r.ip) { setStep('networks'); setError(connectErrorText('unknown')); return; }

@@ -46,9 +46,9 @@ Bluetooth(Core Bluetooth)는 이 표의 별도 기능 항목이 아니며, Info.
 ## 결과와 후속 확인
 
 - 앱: [`@capacitor-community/bluetooth-le`](https://github.com/capacitor-community/bluetooth-le) 8.x(Capacitor 8용, SPM 지원). 7.x는 SPM을 지원하지 않아 앱을 Capacitor 8로 올렸다(2026-12-01). iOS 시뮬레이터에서는 BLE가 동작하지 않아 실기기로만 시험한다. 사용자가 첫 권한 요청을 거부하면 앱 안에서 다시 요청할 수 없고 설정 앱으로 안내해야 한다.
-- 보드: BlueZ 위의 Python GATT 서버(bless)와 `nmcli` Wi-Fi 접속. Pi Zero 2 W(sleep1)에서 BLE 서버가 광고·연결되는 것을 확인했다(2026-12-01). root 실행과 블루투스 rfkill 차단 해제가 필요했다. 장시간 안정성과 실제 Wi-Fi 변경은 아직 확인하지 않았다.
+- 보드: BlueZ 위의 Python GATT 서버(bless)와 `nmcli` Wi-Fi 접속. Pi Zero 2 W(sleep1)에서 BLE 서버 동작과 실제 Wi-Fi 접속을 확인했다(2026-12-01). root 실행과 블루투스 rfkill 차단 해제가 필요했다. `nmcli device wifi connect` 대신 전용 프로필에 보안 방식을 지정해 접속한다. 장시간 안정성은 아직 확인하지 않았다.
 - 보안: BLE로 Wi-Fi 비밀번호가 오간다. 페어링 코드로 세션을 인증하는 범위와 암호화 방식은 미정이다(SER-001).
-- 구현(2026-12-01): 보드 [`sleepai-app/wifi-setup`](../../sleepai-app/wifi-setup/README.md), 앱 `#/wifi-setup`. 프로토콜과 화면을 시험했고, sleep1 Pi와 아이폰 실기기에서 BLE 광고·연결·`hello`까지 확인했다(Wi-Fi 목록·접속 단계는 실기기 미확인) — [연결 계획 6단계](../APP_BOARD_CONNECTION_PLAN.md#6단계--처음-설치-wi-fi-설정-ble-제안).
+- 구현(2026-12-01): 보드 [`sleepai-app/wifi-setup`](../../sleepai-app/wifi-setup/README.md), 앱 `#/wifi-setup`. 프로토콜과 화면을 시험했고, sleep1 Pi와 아이폰 실기기에서 Wi-Fi가 끊긴 보드를 앱만으로 공유기에 붙이는 전체 흐름을 확인했다. 확정 조건(Pi BLE 동작 확인)은 충족했고, 상태를 Accepted로 바꿀지는 팀이 정한다 — [연결 계획 6단계](../APP_BOARD_CONNECTION_PLAN.md#6단계--처음-설치-wi-fi-설정-ble-제안).
 - 원문인 설계서·결정사항에는 이 절차가 없다. 확정되면 새 원문을 받을 때 반영 여부를 확인한다.
 
 ## 조사 자료

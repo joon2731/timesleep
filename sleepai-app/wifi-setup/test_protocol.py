@@ -6,7 +6,7 @@ import asyncio
 
 import protocol
 from protocol import Lockout, Reassembler, SetupSession, chunks, encode
-from wifi import FakeBackend, classify_error, parse_scan, split_terse
+from wifi import PROFILE, FakeBackend, add_profile_args, classify_error, key_mgmt_for, parse_scan, split_terse
 
 
 class Clock:
@@ -129,6 +129,34 @@ def test_nmcli_parsing():
     ]
     assert classify_error("Error: Connection activation failed: Secrets were required, but not provided.") == "auth_failed"
     assert classify_error("Error: No network with SSID 'x' found.") == "not_found"
+
+
+def test_error_mapping_only_flags_real_password_errors():
+    # 같은 망의 기존 프로필 때문에 나는 nmcli 오류는 비밀번호 오류가 아니다
+    assert classify_error("Error: Failed to add/activate new connection: 802-11-wireless-security.key-mgmt: "
+                          "property is missing.") == "unknown"
+    assert classify_error("Error: Connection activation failed: The Wi-Fi network could not be found") == "not_found"
+    assert classify_error("Error: 802-11-wireless-security.psk: property is invalid.") == "bad_password"
+
+
+def test_key_mgmt_and_profile_args():
+    assert key_mgmt_for("WPA2", "pw") == "wpa-psk"
+    assert key_mgmt_for("WPA1 WPA2", "pw") == "wpa-psk"
+    assert key_mgmt_for("WPA2 WPA3", "pw") == "wpa-psk"   # 전환 모드는 WPA2로 붙는다
+    assert key_mgmt_for("WPA3", "pw") == "sae"
+    assert key_mgmt_for("", None) is None                  # 열린 망
+    assert key_mgmt_for(None, "pw") == "wpa-psk"           # 숨은 망 + 비밀번호
+    try:
+        key_mgmt_for("WPA2 802.1X", "pw")
+        raise AssertionError("802.1X must be unsupported")
+    except ValueError:
+        pass
+    a = add_profile_args("wlan0", "KT_GiGA:x", "secret123", "wpa-psk", hidden=False)
+    assert a[:10] == ["connection", "add", "type", "wifi", "ifname", "wlan0", "con-name", PROFILE, "ssid", "KT_GiGA:x"]
+    assert a[-4:] == ["wifi-sec.key-mgmt", "wpa-psk", "wifi-sec.psk", "secret123"]
+    assert "802-11-wireless.hidden" not in a
+    b = add_profile_args("wlan0", "Open", None, None, hidden=True)
+    assert "wifi-sec.key-mgmt" not in b and b[-2:] == ["802-11-wireless.hidden", "yes"]
 
 
 if __name__ == "__main__":

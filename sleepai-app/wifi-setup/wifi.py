@@ -52,14 +52,42 @@ def parse_scan(text: str) -> list[dict]:
 
 
 def classify_error(text: str) -> str:
+    """nmcli 오류 문구를 앱에 보낼 이유로 바꾼다. 확실한 경우만 비밀번호 오류로 본다."""
     t = text.lower()
-    if "secrets were required" in t or "802-11-wireless-security" in t or "psk" in t or "password" in t:
+    if "secrets were required" in t or "no secrets" in t or "4-way handshake" in t:
         return "auth_failed"
-    if "no network with ssid" in t or "not found" in t:
+    if "psk: property is invalid" in t:
+        return "bad_password"
+    if "no network with ssid" in t or "could not be found" in t or "not found" in t:
         return "not_found"
     if "timeout" in t or "timed out" in t:
         return "timeout"
     return "unknown"
+
+
+PROFILE = "sleepai-wifi"  # 앱으로 설정한 Wi-Fi는 이 이름의 프로필 하나로 관리한다
+
+
+def key_mgmt_for(security: str | None, password: str | None) -> str | None:
+    """검색 결과의 SECURITY 값으로 key-mgmt를 정한다. 모르면(숨은 망) 비밀번호 유무로 판단."""
+    sec = (security or "").upper()
+    if "802.1X" in sec:
+        raise ValueError("unsupported")
+    if "WPA3" in sec and "WPA2" not in sec and "WPA1" not in sec:
+        return "sae"
+    if sec and sec != "--":
+        return "wpa-psk"
+    return "wpa-psk" if password else None
+
+
+def add_profile_args(dev: str, ssid: str, password: str | None, key_mgmt: str | None, hidden: bool) -> list[str]:
+    args = ["connection", "add", "type", "wifi", "ifname", dev, "con-name", PROFILE, "ssid", ssid,
+            "connection.autoconnect", "yes", "connection.autoconnect-priority", "10"]
+    if hidden:
+        args += ["802-11-wireless.hidden", "yes"]
+    if key_mgmt:
+        args += ["wifi-sec.key-mgmt", key_mgmt, "wifi-sec.psk", password or ""]
+    return args
 
 
 class NmcliBackend:
@@ -104,27 +132,49 @@ class NmcliBackend:
             log.warning("scan: %s", err.strip())
         return parse_scan(out)
 
-    async def _profiles(self) -> set[str]:
-        _, out, _ = await self._run("-t", "-f", "NAME", "connection", "show")
-        return {split_terse(l)[0] for l in out.splitlines() if l}
+    async def _security_of(self, ssid: str) -> str | None:
+        """최근 검색 결과에서 이 망의 SECURITY 값. 목록에 없으면(숨은 망) None"""
+        _, out, _ = await self._run("-t", "-f", "SSID,SECURITY", "device", "wifi", "list", "--rescan", "no")
+        for line in out.splitlines():
+            parts = split_terse(line)
+            if len(parts) >= 2 and parts[0] == ssid:
+                return parts[1]
+        return None
 
     async def connect(self, ssid: str, password: str | None) -> dict:
-        before = await self._profiles()
+        """전용 프로필(sleepai-wifi)을 새로 만들어 올린다. 이미 저장된 같은 망의 프로필과 섞이지 않게
+        보안 방식을 직접 지정한다(nmcli device wifi connect의 key-mgmt 누락 오류 회피)."""
+        dev, _ = await self._wifi_device()
+        if not dev:
+            return {"ok": False, "error": "unknown", "detail": "no wifi device"}
+        security = await self._security_of(ssid)
+        try:
+            key_mgmt = key_mgmt_for(security, password)
+        except ValueError:
+            return {"ok": False, "error": "unsupported"}
+        if key_mgmt and not password:
+            return {"ok": False, "error": "auth_failed"}
+
+        await self._run("connection", "delete", "id", PROFILE)  # 이전 설정이 있으면 지운다
         # 비밀번호가 명령 인자로 넘어가 잠깐 프로세스 목록에 보인다. 프로토타입 한계 (README 참고)
-        args = ["--wait", str(CONNECT_TIMEOUT_S), "device", "wifi", "connect", ssid]
-        if password:
-            args += ["password", password]
-        if self.ifname:
-            args += ["ifname", self.ifname]
-        code, out, err = await self._run(*args, timeout=CONNECT_TIMEOUT_S + 10)
-        if code == 0:
-            st = await self.status()
-            return {"ok": True, "ip": st.get("ip")}
-        log.warning("connect %r failed (%s): %s", ssid, code, (err or out).strip())
-        # 실패하면서 새로 생긴 프로필은 지운다. 틀린 비밀번호가 남지 않게
-        if ssid not in before and ssid in await self._profiles():
-            await self._run("connection", "delete", "id", ssid)
-        return {"ok": False, "error": "timeout" if code == 124 else classify_error(err or out)}
+        code, out, err = await self._run(*add_profile_args(dev, ssid, password, key_mgmt, security is None))
+        if code != 0:
+            return self._fail("add", ssid, code, err or out)
+        code, out, err = await self._run("--wait", str(CONNECT_TIMEOUT_S), "connection", "up", "id", PROFILE,
+                                         timeout=CONNECT_TIMEOUT_S + 10)
+        if code != 0:
+            await self._run("connection", "delete", "id", PROFILE)  # 틀린 비밀번호가 남지 않게
+            r = self._fail("up", ssid, code, err or out)
+            return {**r, "error": "timeout"} if code == 124 else r
+        st = await self.status()
+        log.info("connect %r ok (key-mgmt=%s, ip=%s)", ssid, key_mgmt, st.get("ip"))
+        return {"ok": True, "ip": st.get("ip")}
+
+    @staticmethod
+    def _fail(step: str, ssid: str, code: int, text: str) -> dict:
+        msg = " ".join(text.split())[:300]
+        log.warning("connect %r %s failed (%s): %s", ssid, step, code, msg)
+        return {"ok": False, "error": classify_error(msg), "detail": msg[:120]}
 
 
 def local_ip() -> str:

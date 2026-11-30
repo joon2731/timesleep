@@ -177,5 +177,7 @@ class SetupSession:
             if self.on_connected:
                 self.on_connected()
         else:
-            await self.send({"op": "connect", "status": "failed", "ssid": ssid,
-                             "error": r.get("error", "unknown")})
+            msg = {"op": "connect", "status": "failed", "ssid": ssid, "error": r.get("error", "unknown")}
+            if r.get("detail"):
+                msg["detail"] = r["detail"]  # nmcli 원문 일부. 원인 파악용
+            await self.send(msg)

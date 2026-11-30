@@ -14,6 +14,7 @@ import argparse
 import asyncio
 import hashlib
 import logging
+import logging.handlers
 import os
 import secrets
 import socket
@@ -105,7 +106,14 @@ def main() -> None:
     p.add_argument("--code-file", default=os.environ.get(
         "SLEEPAI_PAIRING_CODE_FILE", str(here / "data" / "pairing_code")))
     args = p.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(message)s")
+    fmt = "%(asctime)s %(name)s %(message)s"
+    logging.basicConfig(level=logging.INFO, format=fmt)
+    # 보드 journal은 재부팅하면 지워질 수 있어 파일에도 남긴다 (비밀번호는 기록하지 않는다)
+    log_path = Path(args.code_file).parent / "setup.log"
+    log_path.parent.mkdir(parents=True, exist_ok=True)
+    fh = logging.handlers.RotatingFileHandler(log_path, maxBytes=200_000, backupCount=1, encoding="utf-8")
+    fh.setFormatter(logging.Formatter(fmt))
+    logging.getLogger().addHandler(fh)
     try:
         asyncio.run(run(args))
     except KeyboardInterrupt:
