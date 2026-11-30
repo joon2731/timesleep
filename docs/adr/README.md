@@ -12,6 +12,7 @@
 | [0006](0006-wifi-onboarding-ble.md) | 보드 첫 Wi-Fi 연결 방식 (BLE) | Proposed — 2026-12-01. Pi BLE 검증 후 확정 |
 | [0007](0007-sensor-iwr6843.md) | 센서: IWR6843ISK-ODS 사용 (MR60BHA2 미도착) | Accepted — 2026-12-01. 0001의 기본 센서 대체 |
 | [0008](0008-offline-settings-edit.md) | 연결이 끊긴 동안 설정 변경 허용 (다음 연결 때 반영) | Accepted — 2026-12-01. 설계서 3장 규칙 변경 |
+| [0009](0009-app-data-copy.md) | 앱에 보드 값 사본 저장 (집 밖 조회) | Accepted — 2026-12-01. 결정사항 '앱은 원본 저장 안 함'·설계서 3·10장 규칙 변경 |
 
 ## 작성 방식
 

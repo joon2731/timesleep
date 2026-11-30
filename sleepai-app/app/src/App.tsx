@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-
 import { board, onSignal, store, useConn } from './api';
 import { relocate, remember } from './discovery';
 import { flushPending, onPendingResult } from './pendingSettings';
+import { SYNC_INTERVAL_MS, syncAll } from './sync';
 import { fmtMin, hm } from './format';
 import type { BoardEvent } from './types';
 import Setup from './screens/Setup';
@@ -97,7 +98,18 @@ export default function App() {
   }, [connected, online]);
 
   // 연결이 끊긴 동안 바꾼 설정은 보드와 다시 연결되면 보낸다 (ADR-0008)
-  useEffect(() => { if (connected && online) flushPending(); }, [connected, online]);
+  // 다시 연결되면 먼저 대기 중인 설정을 보내고, 보드의 값을 한 번에 받아 사본을 최신화한다 (ADR-0009)
+  useEffect(() => {
+    if (connected && online) flushPending().then(() => syncAll());
+  }, [connected, online]);
+  // 켜 둔 동안 5분마다, 앱으로 돌아올 때마다 최신화한다
+  useEffect(() => {
+    if (!connected) return;
+    const run = () => { if (!document.hidden) syncAll(); };
+    const id = setInterval(run, SYNC_INTERVAL_MS);
+    document.addEventListener('visibilitychange', run);
+    return () => { clearInterval(id); document.removeEventListener('visibilitychange', run); };
+  }, [connected]);
   useEffect(() => onPendingResult((r) => setToast(r.kind === 'synced'
     ? '연결이 끊긴 동안 바꾼 설정을 보드에 반영했어요'
     : `보드가 설정 변경을 받지 않았어요: ${r.message}`)), []);

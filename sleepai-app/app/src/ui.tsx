@@ -67,13 +67,19 @@ export function Row(props: { k: string; v: ReactNode }) {
 }
 
 /** 연결이 끊기면 마지막 값임을 알린다 (설계서 3장) */
+/** 오늘이면 시각만, 아니면 날짜와 시각 */
+function whenLabel(ts: number): string {
+  const d = new Date(ts);
+  return d.toDateString() === new Date().toDateString() ? hm(ts) : `${d.getMonth() + 1}/${d.getDate()} ${hm(ts)}`;
+}
+
 export function OfflineNote() {
   const conn = useConn();
   if (conn.online) return null;
   return (
     <div className="offline" role="status">
-      보드와 연결이 끊겼어요. 마지막으로 받은 값
-      {conn.lastOkAt ? ` (${hm(conn.lastOkAt)})` : ''}을 보여주고 있어요.
+      보드와 연결이 끊겼어요.{' '}
+      {conn.lastOkAt ? `${whenLabel(conn.lastOkAt)}에 받은 값을 보여주고 있어요.` : '저장된 값이 없어요.'}
     </div>
   );
 }

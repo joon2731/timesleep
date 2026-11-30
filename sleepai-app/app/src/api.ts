@@ -6,7 +6,7 @@ import type {
   Settings, SleepDebt, Status,
 } from './types';
 
-// 앱이 저장하는 것은 토큰, 마지막 연결 주소, 첫 실행 동의다 (설계서 3장).
+// 앱이 저장하는 것: 토큰, 마지막 연결 주소, 첫 실행 동의(설계서 3장) + 보드 값 사본(ADR-0009) + 반영 대기 설정(ADR-0008).
 // 주소가 바뀌었을 때 같은 보드를 다시 찾으려고 device_id와 호스트 이름도 둔다 (연결 계획 1단계).
 const K = {
   token: 'sleepai.token', addr: 'sleepai.addr', setup: 'sleepai.setup',
@@ -42,10 +42,13 @@ export function normalizeAddr(input: string): string {
 // ---- 연결 상태: 마지막 요청이 성공했는지, 언제 성공했는지
 
 type Conn = { online: boolean; lastOkAt: number | null };
-let conn: Conn = { online: true, lastOkAt: null };
+const LAST_OK_KEY = 'sleepai.lastOkAt';
+// 마지막으로 보드와 통신한 시각. 앱을 다시 켜도 '언제 받은 값인지' 보여 주려고 저장한다 (ADR-0009)
+let conn: Conn = { online: true, lastOkAt: Number(read(LAST_OK_KEY)) || null };
 const connListeners = new Set<() => void>();
 function setConn(next: Conn) {
   if (next.online === conn.online && next.lastOkAt === conn.lastOkAt) return;
+  if (next.lastOkAt && next.lastOkAt !== conn.lastOkAt) write(LAST_OK_KEY, String(next.lastOkAt));
   conn = next;
   connListeners.forEach((f) => f());
 }
@@ -56,16 +59,42 @@ export function useConn(): Conn {
   );
 }
 
-// ---- 마지막으로 받은 값 (설계서 3장: 연결이 끊기면 마지막 값을 보여준다)
-// 메모리에만 둔다. 앱을 끄면 사라진다. 앱은 기록을 저장하지 않는다(설계서 3장·10장).
+// ---- 보드에서 받은 값의 사본 (ADR-0009)
+// 원본은 보드에 있다. 앱은 집 밖에서도 볼 수 있게 마지막으로 받은 값을 폰에 저장해 두고, 연결되면 최신화한다.
+// 어느 보드의 값인지 device_id와 함께 저장하고, 연결 해제나 다른 보드 선택 시 지운다.
 
-const lastOk = new Map<string, unknown>();
+const CACHE_KEY = 'sleepai.cache';
+type CacheFile = { device_id: string | null; entries: Record<string, unknown> };
+
+const lastOk = new Map<string, unknown>(Object.entries((() => {
+  try {
+    const c = JSON.parse(read(CACHE_KEY) ?? 'null') as CacheFile | null;
+    if (c && c.device_id === read(K.deviceId)) return c.entries;
+  } catch { /* 깨진 사본은 버린다 */ }
+  return {};
+})()));
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+function persist() {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    write(CACHE_KEY, JSON.stringify({ device_id: store.deviceId, entries: Object.fromEntries(lastOk) }));
+  }, 500);
+}
+
 export function cached<T>(path: string): T | null {
   return (lastOk.get(path) as T | undefined) ?? null;
 }
-export function setCached(path: string, data: unknown) { lastOk.set(path, data); }
+export function setCached(path: string, data: unknown) { lastOk.set(path, data); persist(); }
+export function deleteCached(path: string) { lastOk.delete(path); persist(); }
+export function cachedPaths(): string[] { return [...lastOk.keys()]; }
 /** 다른 보드로 바꾸거나 연결을 해제하면 지운다 */
-export function clearCached() { lastOk.clear(); }
+export function clearCached() {
+  clearTimeout(saveTimer);
+  lastOk.clear();
+  write(CACHE_KEY, null);
+  write(LAST_OK_KEY, null);
+}
 
 // ---- 앱 전체가 반응해야 하는 응답: 401(페어링으로), 426(업데이트 안내)
 
@@ -109,7 +138,8 @@ export async function api<T>(path: string, opts: Opts = {}): Promise<T> {
   if (res.status === 204) return undefined as T;
   if (res.ok) {
     const data = (await res.json()) as T;
-    if ((opts.method ?? 'GET') === 'GET' && !opts.base) lastOk.set(path, data);
+    // 수 초마다 부르는 /events는 사본에 넣지 않는다
+    if ((opts.method ?? 'GET') === 'GET' && !opts.base && !path.startsWith('/events')) setCached(path, data);
     return data;
   }
 

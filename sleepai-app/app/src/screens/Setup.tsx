@@ -18,7 +18,7 @@ export default function Setup() {
       <Card label="보관 방식">
         <ul className="plain">
           <li>측정값과 기록은 집 안의 보드에 저장돼요.</li>
-          <li>앱에는 연결 정보만 저장돼요.</li>
+          <li>앱에는 연결 정보와, 집 밖에서도 볼 수 있도록 최근 14일 기록의 사본이 저장돼요. 연결을 해제하면 지워져요.</li>
           <li>SmartThings에는 자동화에 필요한 상태만 전달돼요.</li>
         </ul>
       </Card>
