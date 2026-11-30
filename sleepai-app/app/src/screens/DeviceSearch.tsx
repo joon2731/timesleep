@@ -111,6 +111,12 @@ export default function DeviceSearch() {
         {error && <p className="error">{error}</p>}
         <p className="muted small">포트를 생략하면 8000번으로 연결해요.</p>
       </Card>
+      <Card label="새 보드 설치">
+        <p className="muted small">아직 Wi-Fi에 연결하지 않은 보드는 블루투스로 Wi-Fi를 알려 줘요.</p>
+        <button className="btn" onClick={() => { ctrlRef.current?.abort(); nav('/wifi-setup'); }}>
+          블루투스로 Wi-Fi 설정하기
+        </button>
+      </Card>
     </Screen>
   );
 }

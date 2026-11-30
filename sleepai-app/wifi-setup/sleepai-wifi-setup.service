@@ -1,0 +1,18 @@
+# sleep ai 처음 설치용 BLE Wi-Fi 설정 서비스 (예시).
+# 저장소를 둔 경로에 맞게 WorkingDirectory와 ExecStart를 고친 뒤
+#   sudo cp sleepai-wifi-setup.service /etc/systemd/system/
+#   sudo systemctl enable --now sleepai-wifi-setup
+[Unit]
+Description=sleep ai BLE Wi-Fi setup
+After=bluetooth.target NetworkManager.service
+Wants=bluetooth.target
+
+[Service]
+User=root
+WorkingDirectory=/home/pi/timesleep/sleepai-app/wifi-setup
+ExecStart=/home/pi/timesleep/sleepai-app/wifi-setup/.venv/bin/python setup_service.py --mode auto
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

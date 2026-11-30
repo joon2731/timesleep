@@ -9,6 +9,7 @@
 | 실제 보드 소프트웨어 (센서 수집, 판정, 세션, 알람, SQLite) | 미구현 |
 | 가짜 보드 서버 [`sleepai-app/mock-board`](../sleepai-app/mock-board/server.py) | 있음. 라즈베리파이에서 실제 보드 대신 API를 흉내 낸다. 데이터는 메모리에만 둔다 |
 | 앱 [`sleepai-app/app`](../sleepai-app/app) | 웹 프로토타입 있음. 화면 10개. Android·iOS 네이티브 프로젝트는 없음 |
+| BLE Wi-Fi 설정 서비스 [`sleepai-app/wifi-setup`](../sleepai-app/wifi-setup/README.md) | 있음(2026-12-01). 프로토콜만 시험, 라즈베리파이 BLE 동작 확인 전 ([ADR-0006](adr/0006-wifi-onboarding-ble.md) 제안) |
 | SmartThings Edge Driver [`sleepai-app/smartthings-driver`](../sleepai-app/smartthings-driver/README.md) | 있음. 허브에 설치(2026-11-30), 가짜 보드와 연동 |
 
 ## 구조

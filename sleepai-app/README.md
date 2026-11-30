@@ -6,6 +6,7 @@
 ```
 sleepai-app/
   mock-board/   가짜 보드 서버 (Python, FastAPI)
+  wifi-setup/   처음 설치용 BLE Wi-Fi 설정 서비스 (Python, bless) — wifi-setup/README.md
   app/          앱 (React + Vite + TypeScript, Capacitor 설정 포함)
 ```
 
@@ -42,6 +43,7 @@ npm run dev
 | --- | --- | --- |
 | Setup | `#/setup` | 없음 |
 | DeviceSearch | `#/search` | /info |
+| WifiSetup (새 보드 설치) | `#/wifi-setup` | BLE (wifi-setup), 접속 후 /info |
 | Pairing | `#/pair` | /info, /pair |
 | Home | `#/home` | /status, /events, /sessions/current/end |
 | SleepSettings | `#/settings` | /settings |
@@ -59,6 +61,8 @@ npm run dev
 - **기기 찾기**: 웹에서는 mDNS 검색이 안 돼서 마지막 주소, 기본 주소(같은 호스트의 8000번), `<호스트 이름>.local`, 같은 `/24` 대역 훑기, IP 직접 입력 순으로 찾는다(`app/src/discovery.ts`). 보드 호스트 이름 후보는 `VITE_BOARD_HOSTS=이름1,이름2 npm run dev`처럼 넣을 수 있다. 연결이 끊기면 같은 `device_id`의 보드를 다시 찾아 주소를 고친다.
 - **알람**: 울림 화면만 있다. 백그라운드 실행, 소리, 잠금 화면 표시는 없다.
 - **설치 보정**: 단계 시간을 5초·5초·8초로 줄였고 항상 통과한다. 측정 절차는 미확정이다.
+- **새 보드 설치(BLE)**: 블루투스로 보드에 Wi-Fi를 알려 준다(ADR-0006, 제안). 아이폰 Safari는 Web Bluetooth가 없어 앱에서만 되고, 크롬은 웹에서도 된다.
+  개발 서버에서 `#/wifi-setup?fake=1`로 열면 블루투스 없이 가짜 보드(코드 `123456`, 비밀번호 `sleepai123`)로 화면을 시험할 수 있다. 실제 보드와 BLE로는 아직 시험하지 않았다.
 - **테스트 영역**: DeviceInfo 화면 아래 "테스트 (프로토타입 전용)"에서 현재 상태 변경, 알람 발행,
   시각 동기·SmartThings 상태 변경, 토큰 폐기(401)를 눌러볼 수 있다. 서버의 `/dev/*` API를 쓴다.
 - **데이터**: 지난 7일 세션은 서버가 켜질 때 만드는 예시 값이고, 서버를 다시 켜면 처음으로 돌아간다.
@@ -88,7 +92,8 @@ npx cap open android     # 또는 npx cap open ios
 - 폰 앱에서 `localhost`는 폰 자신이다. 기기 찾기 화면에서 PC의 IP를 직접 넣는다.
 - Android는 `capacitor.config.ts`의 `androidScheme: 'http'`, `cleartext: true`로 보드의 일반 HTTP 요청을 허용했다.
 - iOS는 `ios/App/App/Info.plist`에 로컬 네트워크 HTTP 허용(`NSAppTransportSecurity` → `NSAllowsLocalNetworking`)과
-  로컬 네트워크 사용 설명(`NSLocalNetworkUsageDescription`)을 넣어야 한다.
+  로컬 네트워크 사용 설명(`NSLocalNetworkUsageDescription`), 블루투스 사용 설명(`NSBluetoothAlwaysUsageDescription`)을 넣어야 한다.
+  블루투스 설명이 없으면 새 보드 설치 화면에서 앱이 종료된다. iOS 시뮬레이터에서는 블루투스가 안 되므로 실기기로 시험한다.
 
 ## 네이티브로 붙여야 하는 것
 

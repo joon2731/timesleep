@@ -14,6 +14,7 @@ import SessionDetail from './screens/SessionDetail';
 import Coaching from './screens/Coaching';
 import Calibration from './screens/Calibration';
 import DeviceInfo from './screens/DeviceInfo';
+import WifiSetup from './screens/WifiSetup';
 
 /** 연결 전 3개 화면(Setup → DeviceSearch → Pairing)을 거쳐야 나머지 화면에 들어간다 */
 function Guard({ children }: { children: JSX.Element }) {
@@ -37,7 +38,7 @@ export default function App() {
   }), [nav]);
 
   // 연결된 동안 /events를 수 초마다 조회해 입면·기상·알람을 받는다
-  const connected = !!store.token && !['/setup', '/search', '/pair'].includes(loc.pathname);
+  const connected = !!store.token && !['/setup', '/search', '/wifi-setup', '/pair'].includes(loc.pathname);
   const seq = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (!connected) { seq.current = undefined; return; }
@@ -105,6 +106,7 @@ export default function App() {
       <Routes>
         <Route path="/setup" element={<Setup />} />
         <Route path="/search" element={<DeviceSearch />} />
+        <Route path="/wifi-setup" element={<WifiSetup />} />
         <Route path="/pair" element={<Pairing />} />
         <Route path="/home" element={<Guard><Home /></Guard>} />
         <Route path="/settings" element={<Guard><SleepSettings /></Guard>} />
