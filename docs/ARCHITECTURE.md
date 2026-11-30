@@ -2,27 +2,58 @@
 
 ## 상태
 
-기존 계획서의 시스템 구조 초안이다. 현재 작업 폴더에는 계획서 산출물과 생성·변환 스크립트가 있으며, 아래 애플리케이션 모듈의 구현·실행 상태는 확인되지 않았다. 이 문서의 디렉터리 표는 생성된 코드 구조를 뜻하지 않는다.
+구조와 인터페이스는 [시스템 설계서](SYSTEM_DESIGN.md) 2·3·10·11장이 기준이다. 이 문서는 요약과 구현 상태만 관리한다.
 
-## 처리 흐름
+| 구분 | 구현 상태 (2026-12-01) |
+| --- | --- |
+| 실제 보드 소프트웨어 (센서 수집, 판정, 세션, 알람, SQLite) | 미구현 |
+| 가짜 보드 서버 [`sleepai-app/mock-board`](../sleepai-app/mock-board/server.py) | 있음. 라즈베리파이에서 실제 보드 대신 API를 흉내 낸다. 데이터는 메모리에만 둔다 |
+| 앱 [`sleepai-app/app`](../sleepai-app/app) | 웹 프로토타입 있음. 화면 10개. Android·iOS 네이티브 프로젝트는 없음 |
+| SmartThings Edge Driver [`sleepai-app/smartthings-driver`](../sleepai-app/smartthings-driver/README.md) | 있음. 허브에 설치(2026-11-30), 가짜 보드와 연동 |
 
-센서 수집 → 데이터 정리와 품질 확인 → 수면 상태 추정 → 동적 기상 및 SmartThings 제어의 순서로 연결한다. 설치 보정은 센서 출력 확인 후 적용 위치와 범위를 정한다.
+## 구조
 
-각 모듈은 센서 전용 원문 대신 [공통 데이터](DATA_SCHEMA.md)로 연결한다. 센서 없이도 분석·알람·연동을 개발할 수 있도록 가짜 데이터와 로그 재생 입력을 제공한다. 센서 데이터를 시간 정보와 함께 저장하고 동일한 공통 형식으로 재생한다. 연결 끊김, 누락, 비정상값을 표시한다.
+```
+[MR60BHA2] --UART--> [Pi Zero 2 W: 판정·세션·알람·코칭·SQLite] <--HTTP/JSON-- [앱 (React + Capacitor)]
+                                     ^
+                                     +--HTTP 폴링(수 초)-- [SmartThings Edge Driver (Lua, 허브)] → 루틴
+```
 
-## 모듈 역할 초안
+센서 연결은 설계서에 UART 직결로 적혀 있으나 결정사항 문서에서는 미결이다([HARDWARE](HARDWARE.md)).
+
+## 인터페이스
+
+| 구간 | 방식 | 상세 |
+| --- | --- | --- |
+| 센서 ↔ 보드 | UART (미결) | 설계서 2.1 |
+| 앱 ↔ 보드 | 같은 Wi-Fi의 HTTP/JSON, 포트 8000. mDNS 검색 또는 IP 입력, 페어링 토큰 | 설계서 2.2, 부록 A API 목록, [연결 구현 계획](APP_BOARD_CONNECTION_PLAN.md) |
+| SmartThings ↔ 보드 | Edge Driver가 `/events?after={seq}`를 수 초마다 조회 | 설계서 2.3, [ADR-0003](adr/0003-outputs-and-smartthings.md) |
+
+- 현재 상태는 AWAY / IN_BED_AWAKE / ASLEEP / SENSOR_ERROR, 이벤트는 state_changed / sleep_onset / wake / session_end / alarm이다([DATA_SCHEMA](DATA_SCHEMA.md)).
+- 세션·알람·코칭은 모두 보드가 계산하고, 앱은 결과를 보여주기만 한다. 앱이 꺼져도 기록은 계속된다.
+- 원시 측정값은 SmartThings로 보내지 않는다(SER-002).
+
+## 보드 소프트웨어
+
+- 모듈을 나누되 Python 프로세스 하나로 실행해 512MB 메모리 안에서 동작하게 한다.
+- 센서 입력은 재생 입력으로 바꿔 끼울 수 있어야 한다. 센서 없이 판정·알람·연동을 개발하기 위함이다.
+- 모든 원본 데이터는 보드 안 SQLite 파일 하나에 저장한다([DATA_SCHEMA](DATA_SCHEMA.md)).
+- RTC가 없으므로 NTP로 시각을 맞추기 전에는 알람 판단을 보류한다.
+
+아래 디렉터리는 실제 보드 코드의 **초안**이며 아직 만들어지지 않았다.
 
 | 디렉터리 초안 | 기능 |
 | --- | --- |
-| `src/sensors/` | 센서 연결, 수신 데이터 해석, 누락 및 연결 상태 처리 |
-| `src/sleep/` | 수면 상태 추정, 입면 및 누적 수면시간 처리 |
-| `src/alarm/` | 기상 규칙, 예약, 부저 출력 |
-| `src/integrations/` | SmartThings 연결과 제어 |
-| `src/ui/` · `config/` | 최소 설정·상태 화면 및 공통 설정 예시 |
-| `tools/` · `tests/` · `docs/` | 가짜 데이터·로그 재생 도구, 검증, 데이터 규격·실험 기록 |
+| `src/sensors/` | 센서 연결, 수신 데이터 해석, 누락 및 연결 상태 처리, 재생 입력 |
+| `src/sleep/` | 30초 판정, 세션 처리(입면·각성·종료), 시간 집계 |
+| `src/alarm/` | 기상 일정과 알람 결정 |
+| `src/api/` | 앱·Edge Driver용 HTTP API |
+| `src/coaching/` | 수면 부족 지표와 제안 |
+| `tools/` · `tests/` | 재생 도구, 검증 |
 
-실제 폴더와 실행 진입점은 구현 시 검증하며, 실행 안내는 [README](../README.md)에서 관리한다.
+## 앱
 
-## 연동과 미결정 경계
-
-확정한 기상 규칙을 부저에 연결한다. SmartThings 연동 방식·인증·제어할 기기는 TBD이며, 확인 후 수면 상태 이벤트와 연결한다. 연결 실패와 중복 이벤트를 처리해야 한다. 처리 정책의 검증과 결과는 [EXPERIMENT](EXPERIMENT.md)에 기록한다.
+- 웹(React + TypeScript + Vite)으로 한 번 만들고 Capacitor로 감싸 Android·iOS 앱으로 만든다([ADR-0004](adr/0004-app-framework.md)).
+- 보드 통신은 `app/src/api.ts` 한 곳에 모은다. 추론 위치가 바뀌어도 주소와 응답 형식만 맞추면 화면 코드는 그대로 쓴다.
+- 앱에 저장하는 것은 토큰, 마지막 연결 주소, 첫 실행 동의 여부뿐이다.
+- 네이티브로 붙일 기능: mDNS 기기 검색, 알람(정확한 시각 예약, 백그라운드 실행, 잠금 화면 위 울림), 토큰 암호화 저장.
