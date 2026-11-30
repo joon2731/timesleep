@@ -1,0 +1,6 @@
+name: 'sleep ai'
+packageKey: 'sleepai-lan'
+description: 'sleep ai 수면관리 기기 연동 (같은 Wi-Fi, 보드 /events 폴링)'
+permissions:
+  lan: {}
+  discovery: {}

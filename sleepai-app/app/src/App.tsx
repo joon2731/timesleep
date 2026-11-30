@@ -1,0 +1,114 @@
+import { useEffect, useRef, useState } from 'react';
+import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { board, onSignal, store } from './api';
+import { fmtMin, hm } from './format';
+import type { BoardEvent } from './types';
+import Setup from './screens/Setup';
+import DeviceSearch from './screens/DeviceSearch';
+import Pairing from './screens/Pairing';
+import Home from './screens/Home';
+import SleepSettings from './screens/SleepSettings';
+import History from './screens/History';
+import SessionDetail from './screens/SessionDetail';
+import Coaching from './screens/Coaching';
+import Calibration from './screens/Calibration';
+import DeviceInfo from './screens/DeviceInfo';
+
+/** 연결 전 3개 화면(Setup → DeviceSearch → Pairing)을 거쳐야 나머지 화면에 들어간다 */
+function Guard({ children }: { children: JSX.Element }) {
+  if (!store.setupDone) return <Navigate to="/setup" replace />;
+  if (!store.addr) return <Navigate to="/search" replace />;
+  if (!store.token) return <Navigate to="/pair" replace />;
+  return children;
+}
+
+export default function App() {
+  const nav = useNavigate();
+  const loc = useLocation();
+  const [upgrade, setUpgrade] = useState(false);
+  const [alarm, setAlarm] = useState<BoardEvent | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  // 401이면 어느 화면에서든 Pairing으로, 426이면 업데이트 안내
+  useEffect(() => onSignal((s) => {
+    if (s === 'unauthorized') nav('/pair', { replace: true });
+    if (s === 'upgrade') setUpgrade(true);
+  }), [nav]);
+
+  // 연결된 동안 /events를 수 초마다 조회해 입면·기상·알람을 받는다
+  const connected = !!store.token && !['/setup', '/search', '/pair'].includes(loc.pathname);
+  const seq = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!connected) { seq.current = undefined; return; }
+    let stop = false;
+    const tick = async () => {
+      if (document.hidden) return;
+      try {
+        const r = await board.events(seq.current);
+        if (stop) return;
+        seq.current = r.latest_seq;
+        for (const e of r.events) {
+          if (e.type === 'alarm') setAlarm(e);
+          else if (e.type === 'sleep_onset') setToast('입면이 확정됐어요');
+          else if (e.type === 'wake') setToast('기상이 감지됐어요');
+          else if (e.type === 'session_end') setToast('수면 세션이 종료됐어요');
+        }
+      } catch { /* 연결 상태는 api.ts가 기록한다 */ }
+    };
+    tick();
+    const id = setInterval(tick, 3000);
+    return () => { stop = true; clearInterval(id); };
+  }, [connected]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  return (
+    <div className="phone">
+      <Routes>
+        <Route path="/setup" element={<Setup />} />
+        <Route path="/search" element={<DeviceSearch />} />
+        <Route path="/pair" element={<Pairing />} />
+        <Route path="/home" element={<Guard><Home /></Guard>} />
+        <Route path="/settings" element={<Guard><SleepSettings /></Guard>} />
+        <Route path="/history" element={<Guard><History /></Guard>} />
+        <Route path="/session/:id" element={<Guard><SessionDetail /></Guard>} />
+        <Route path="/coaching" element={<Guard><Coaching /></Guard>} />
+        <Route path="/calibration" element={<Guard><Calibration /></Guard>} />
+        <Route path="/device" element={<Guard><DeviceInfo /></Guard>} />
+        <Route path="*" element={<Navigate to="/home" replace />} />
+      </Routes>
+
+      {toast && <div className="toast" role="status">{toast}</div>}
+
+      {alarm && (
+        <div className="alarm" role="alertdialog" aria-label="알람">
+          <div className="alarm-time">{hm(alarm.at)}</div>
+          <div className="alarm-title">일어날 시간이에요</div>
+          <div className="alarm-reason">
+            {alarm.payload.reason === 'goal_met'
+              ? '목표 수면시간을 채웠어요'
+              : '최종 기상 시각이 됐어요'}
+            {typeof alarm.payload.accumulated_sleep_minutes === 'number' &&
+              ` · 누적 수면 ${fmtMin(alarm.payload.accumulated_sleep_minutes)}`}
+          </div>
+          <button className="btn primary big" onClick={() => setAlarm(null)}>알람 끄기</button>
+          <p className="alarm-note">
+            프로토타입: 울림 화면만 구현했어요. 백그라운드 실행과 소리는 네이티브 기능으로 붙여요.
+          </p>
+        </div>
+      )}
+
+      {upgrade && (
+        <div className="alarm" role="alertdialog" aria-label="업데이트 안내">
+          <div className="alarm-title">앱 업데이트가 필요해요</div>
+          <div className="alarm-reason">보드와 앱의 버전이 맞지 않아요 (426).</div>
+          <button className="btn" onClick={() => setUpgrade(false)}>닫기</button>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,97 @@
+# sleep ai 앱 프로토타입
+
+설계서 4장의 화면 10개를 웹(React)으로 만들고, 보드 대신 가짜 보드 서버와 실제 HTTP로 통신한다.
+같은 코드를 Capacitor로 감싸 Android·iOS 앱으로 만든다.
+
+```
+sleepai-app/
+  mock-board/   가짜 보드 서버 (Python, FastAPI)
+  app/          앱 (React + Vite + TypeScript, Capacitor 설정 포함)
+```
+
+## 실행
+
+터미널 두 개가 필요하다.
+
+**1. 가짜 보드 서버**
+
+```bash
+cd mock-board
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+uvicorn server:app --host 0.0.0.0 --port 8000
+```
+
+**2. 앱**
+
+```bash
+cd app
+npm install
+npm run dev
+```
+
+브라우저에서 http://localhost:5173 을 연다. 크롬 개발자 도구의 기기 모드로 보면 폰 화면과 같다.
+
+**폰에서 보기**: 폰과 PC를 같은 Wi-Fi에 두고 폰 브라우저에서 `http://<PC IP>:5173` 을 연다.
+기기 찾기 화면에 PC의 서버가 자동으로 잡힌다.
+
+## 화면
+
+| 화면 | 경로 | 부르는 API |
+| --- | --- | --- |
+| Setup | `#/setup` | 없음 |
+| DeviceSearch | `#/search` | /info |
+| Pairing | `#/pair` | /info, /pair |
+| Home | `#/home` | /status, /events, /sessions/current/end |
+| SleepSettings | `#/settings` | /settings |
+| History | `#/history` | /sessions |
+| SessionDetail | `#/session/:id` | /sessions/{id} |
+| Coaching | `#/coaching` | /sleep-debt, /settings |
+| Calibration | `#/calibration` | /calibration |
+| DeviceInfo | `#/device` | /info, /status, /pair |
+
+알람 울림 화면은 /events로 알람 이벤트를 받으면 어느 화면에서든 전체 화면으로 뜬다.
+
+## 프로토타입에서 실제와 다른 점
+
+- **페어링**: 코드 입력 없이 바로 토큰을 받는다.
+- **기기 찾기**: 웹에서는 mDNS 검색이 안 돼서 기본 주소(같은 호스트의 8000번)와 IP 직접 입력만 된다.
+- **알람**: 울림 화면만 있다. 백그라운드 실행, 소리, 잠금 화면 표시는 없다.
+- **설치 보정**: 단계 시간을 5초·5초·8초로 줄였고 항상 통과한다. 측정 절차는 미확정이다.
+- **테스트 영역**: DeviceInfo 화면 아래 "테스트 (프로토타입 전용)"에서 현재 상태 변경, 알람 발행,
+  시각 동기·SmartThings 상태 변경, 토큰 폐기(401)를 눌러볼 수 있다. 서버의 `/dev/*` API를 쓴다.
+- **데이터**: 지난 7일 세션은 서버가 켜질 때 만드는 예시 값이고, 서버를 다시 켜면 처음으로 돌아간다.
+
+## API 응답 형식
+
+설계서 2.2에는 API별 "주는 정보"만 있어서, JSON 필드는 프로토타입용 초안으로 잡았다.
+`app/src/types.ts`와 `mock-board/server.py`가 같은 형식을 쓴다. 서버를 켠 뒤
+http://localhost:8000/docs 에서 전체 목록을 볼 수 있다.
+
+추론을 보드에서 하든 서버에서 하든 앱은 `app/src/api.ts` 한 곳으로만 통신하므로,
+주소와 응답 형식만 맞추면 화면 코드는 그대로 쓴다.
+
+## Android·iOS 앱으로 만들기 (Capacitor)
+
+Android Studio(Android)와 Xcode가 있는 Mac(iOS)이 필요하다.
+
+```bash
+cd app
+npm run build
+npx cap add android      # 처음 한 번
+npx cap add ios          # 처음 한 번, Mac에서
+npx cap sync             # 웹 코드를 바꿀 때마다 (npm run cap:sync)
+npx cap open android     # 또는 npx cap open ios
+```
+
+- 폰 앱에서 `localhost`는 폰 자신이다. 기기 찾기 화면에서 PC의 IP를 직접 넣는다.
+- Android는 `capacitor.config.ts`의 `androidScheme: 'http'`, `cleartext: true`로 보드의 일반 HTTP 요청을 허용했다.
+- iOS는 `ios/App/App/Info.plist`에 로컬 네트워크 HTTP 허용(`NSAppTransportSecurity` → `NSAllowsLocalNetworking`)과
+  로컬 네트워크 사용 설명(`NSLocalNetworkUsageDescription`)을 넣어야 한다.
+
+## 네이티브로 붙여야 하는 것
+
+- mDNS 기기 검색 (DeviceSearch)
+- 알람: 정확한 시각 예약, 백그라운드 실행, 잠금 화면 위 울림 (Android와 iOS 각각)
+- 토큰 암호화 저장 (지금은 브라우저 저장소)

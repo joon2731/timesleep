@@ -1,0 +1,50 @@
+# sleep ai 보드 하나 = SmartThings 기기 하나.
+# 원시 측정값(호흡·심박·거리 등)은 올리지 않는다(SER-002). 상태와 알람만 올린다.
+name: sleepai-board.v1
+components:
+  - id: main
+    label: 수면 상태
+    capabilities:
+      # 침대에 있음(IN_BED_AWAKE, ASLEEP) = present, 침대에 없음(AWAY) = not present
+      - id: presenceSensor
+        version: 1
+      # 수면 추정 중(ASLEEP) = sleeping, 그 밖 = not sleeping
+      - id: sleepSensor
+        version: 1
+      - id: refresh
+        version: 1
+    categories:
+      - name: PresenceSensor
+  - id: alarm
+    label: 기상 알람
+    capabilities:
+      # 보드가 알람 이벤트를 만들면 'pushed' (목표 충족 / 최종 기상 시각 모두)
+      - id: button
+        version: 1
+    categories:
+      - name: Button
+preferences:
+  - name: pairingCode
+    title: 페어링 코드
+    description: 보드 라벨의 페어링 코드. 바꾸면 다시 페어링한다. (가짜 보드는 비워 둬도 된다)
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: ''
+  - name: boardAddress
+    title: 보드 주소 (선택)
+    description: '자동 검색 대신 쓸 주소. 예: 172.30.1.92 또는 172.30.1.92:8000. 비우면 자동 검색한 주소를 쓴다.'
+    required: false
+    preferenceType: string
+    definition:
+      stringType: text
+      default: ''
+  - name: pollInterval
+    title: 조회 간격(초)
+    required: false
+    preferenceType: integer
+    definition:
+      minimum: 2
+      maximum: 60
+      default: 3

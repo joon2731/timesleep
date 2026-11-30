@@ -15,6 +15,7 @@
 | [EXPERIMENT](docs/EXPERIMENT.md) | 개발·검증 순서, 실험과 결과 기록 형식 |
 | [ADR 목록](docs/adr/README.md) | 기술 선택의 상태, 근거, 변경 이력 |
 | [앱 ↔ 보드 연결 계획](docs/APP_BOARD_CONNECTION_PLAN.md) | 앱과 보드 연결 구현 단계 (초안) |
+| [sleepai-app](sleepai-app/README.md) | 앱 프로토타입(React + Capacitor), 가짜 보드 서버, SmartThings Edge Driver |
 | [AI_CONTEXT](AI_CONTEXT.md) | 모든 AI 도구가 공유할 문서 탐색 컨텍스트 |
 | [AGENTS](AGENTS.md) | AI 에이전트의 저장소 작업 규칙 |
 

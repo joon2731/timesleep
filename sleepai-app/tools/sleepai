@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""sleep ai 시연용 명령. 보드(라즈베리파이)에 SSH로 접속해서 쓴다.
+
+보드 서버의 /dev/* API를 localhost로 불러 상태를 바꾼다. 앱과 SmartThings가
+같은 서버를 보므로 명령 한 번에 양쪽이 함께 바뀐다(SmartThings는 약 3초 뒤).
+
+  sleepai status              현재 상태
+  sleepai state ASLEEP        상태 바꾸기 (AWAY / IN_BED_AWAKE / ASLEEP / SENSOR_ERROR)
+  sleepai away | bed | sleep | error   위 명령의 줄임
+  sleepai alarm               기상 알람 발생
+  sleepai end                 지금 수면 종료
+  sleepai sync on|off         보드 시각 동기 표시 바꾸기 (off면 앱에 '알람 판단 대기')
+  sleepai demo [초]           하룻밤을 자동으로 진행 (전체 시간, 기본 60초)
+"""
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+
+BASE = os.environ.get("SLEEPAI_URL", "http://127.0.0.1:8000")
+STATES = ("AWAY", "IN_BED_AWAKE", "ASLEEP", "SENSOR_ERROR")
+SHORT = {"away": "AWAY", "bed": "IN_BED_AWAKE", "sleep": "ASLEEP", "error": "SENSOR_ERROR"}
+LABEL = {"AWAY": "침대에 없음", "IN_BED_AWAKE": "침대에 있음",
+         "ASLEEP": "수면 추정 중", "SENSOR_ERROR": "센서 연결 확인"}
+
+
+def call(method, path, body=None):
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(BASE + path, data=data, method=method)
+    if data is not None:
+        req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=5) as r:
+            raw = r.read()
+            return json.loads(raw) if raw else None
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.loads(e.read()).get("detail")
+        except Exception:
+            detail = ""
+        sys.exit(f"오류 {e.code}: {detail}")
+    except urllib.error.URLError as e:
+        sys.exit(f"보드 서버에 연결할 수 없음 ({BASE}): {e.reason}\n"
+                 "  systemctl --user status sleepai-board 로 확인")
+
+
+def show_status():
+    s = call("GET", "/dev/status")
+    print(f"상태          {s['state']} ({LABEL.get(s['state'], '?')})")
+    if s["session_active"]:
+        print(f"세션          진행 중, 누적 수면 {s['accumulated_sleep_minutes']}분 / 목표 {s['goal_minutes']}분")
+    else:
+        print("세션          없음")
+    print(f"SmartThings   {'연결됨' if s['smartthings_connected'] else '연결 안 됨'}")
+    print(f"시각 동기     {'됨' if s['time_synced'] else '안 됨 (알람 판단 대기)'}")
+    print(f"이벤트 순번   {s['latest_seq']}")
+
+
+def set_state(state, quiet=False):
+    state = SHORT.get(state.lower(), state.upper())
+    if state not in STATES:
+        sys.exit(f"알 수 없는 상태: {state}  (가능: {', '.join(STATES)})")
+    call("POST", "/dev/state", {"state": state})
+    if not quiet:
+        print(f"→ {state} ({LABEL[state]})")
+
+
+def alarm():
+    ev = call("POST", "/dev/alarm", {"reason": "goal_met"})
+    print(f"→ 알람 발생 (순번 {ev['seq']}, 누적 수면 {ev['payload']['accumulated_sleep_minutes']}분)")
+
+
+def end():
+    r = call("POST", "/dev/end")
+    print(f"→ 수면 종료 (수면 {r['sleep_minutes']}분)")
+
+
+def demo(total):
+    # (설명, 동작, 대기 배수)
+    plan = [
+        ("침대에 없음", lambda: set_state("AWAY", True), 0.5),
+        ("침대에 누움", lambda: set_state("IN_BED_AWAKE", True), 1),
+        ("잠듦", lambda: set_state("ASLEEP", True), 2),
+        ("화장실 (침대 이탈)", lambda: set_state("AWAY", True), 0.75),
+        ("다시 누움", lambda: set_state("IN_BED_AWAKE", True), 0.5),
+        ("다시 잠듦", lambda: set_state("ASLEEP", True), 2),
+        ("기상 알람", alarm, 0.5),
+        ("깸", lambda: set_state("IN_BED_AWAKE", True), 0.75),
+        ("수면 종료", end, 0.25),
+        ("침대에서 나옴", lambda: set_state("AWAY", True), 0),
+    ]
+    step = total / sum(m for _, _, m in plan)  # 전체 시간을 단계별 배수로 나눈다
+    print(f"시연 시작: {len(plan)}단계, 약 {int(total)}초. Ctrl+C로 멈춤")
+    try:
+        for i, (desc, action, mult) in enumerate(plan, 1):
+            print(f"[{i:2}/{len(plan)}] {time.strftime('%H:%M:%S')} {desc}", flush=True)
+            if action is end and not call("GET", "/dev/status")["session_active"]:
+                print("        (진행 중인 세션 없음, 건너뜀)")
+            else:
+                action()
+            time.sleep(mult * step)
+    except KeyboardInterrupt:
+        print("\n중단됨")
+        return
+    print("시연 끝")
+
+
+def main(argv):
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return
+    cmd, args = argv[0].lower(), argv[1:]
+    if cmd == "status":
+        show_status()
+    elif cmd == "state" and args:
+        set_state(args[0])
+    elif cmd in SHORT:
+        set_state(cmd)
+    elif cmd == "alarm":
+        alarm()
+    elif cmd == "end":
+        end()
+    elif cmd == "sync" and args and args[0] in ("on", "off"):
+        call("POST", "/dev/flags", {"time_synced": args[0] == "on"})
+        print(f"→ 시각 동기 {'됨' if args[0] == 'on' else '안 됨'}")
+    elif cmd == "demo":
+        demo(float(args[0]) if args else 60.0)
+    else:
+        sys.exit(f"알 수 없는 명령: {' '.join(argv)}\n'sleepai help'로 사용법 확인")
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

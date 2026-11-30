@@ -1,0 +1,24 @@
+{
+    "driverId": "776d0b0e-d8f1-4fa2-9e0b-f25fceb54028",
+    "name": "sleep ai",
+    "packageKey": "sleepai-lan",
+    "deviceIntegrationProfiles": [
+        {
+            "id": "c34e61cc-a5c4-3104-999a-f2b71c604ac9",
+            "majorVersion": 0
+        }
+    ],
+    "permissions": [
+        {
+            "name": "lan",
+            "attributes": {}
+        },
+        {
+            "name": "discovery",
+            "attributes": {}
+        }
+    ],
+    "version": "2026-11-29T19:19:53.103658355",
+    "description": "sleep ai 수면관리 기기 연동 (같은 Wi-Fi, 보드 /events 폴링)",
+    "fingerprints": []
+}

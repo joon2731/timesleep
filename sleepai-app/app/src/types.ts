@@ -1,0 +1,98 @@
+// 보드 API 응답 형식 (프로토타입 초안). 가짜 보드 서버 mock-board/server.py와 맞춘다.
+
+export type BoardState = 'AWAY' | 'IN_BED_AWAKE' | 'ASLEEP' | 'SENSOR_ERROR';
+
+export interface BoardInfo {
+  device_id: string;
+  name: string;
+  api_version: string;
+  sensor_firmware: string;
+  board: string;
+  timezone: string;
+  mock?: boolean;
+}
+
+export interface Status {
+  state: BoardState;
+  sleep_probability: number | null;
+  recent_movement: number | null;
+  sensor: { ok: boolean; last_received_at: string };
+  session_active: boolean;
+  accumulated_sleep_minutes: number;
+  goal_minutes: number;
+  next_alarm: { earliest: string; latest: string; status: string } | null;
+  time_synced: boolean;
+  smartthings_connected: boolean;
+  calibration: { has_profile: boolean; completed_at: string | null };
+}
+
+export interface Settings {
+  goal_minutes: number;
+  alarm_enabled: boolean;
+  wake_earliest: string; // "06:30"
+  wake_latest: string;
+}
+
+export type EpochLabel = 'sleep' | 'wake' | 'away' | 'none';
+
+export interface SessionSummary {
+  id: string;
+  nap: boolean;
+  date: string;
+  bed_in_at: string;
+  sleep_onset_at: string;
+  wake_at: string;
+  end_at: string;
+  end_reason: string;
+  goal_minutes: number;
+  sleep_minutes: number;
+  wake_minutes: number;
+  away_minutes: number;
+  none_minutes: number;
+  none_ratio: number;
+  mid_wake_count: number;
+  mid_wake_minutes: number;
+  alarm: { fired_at: string; reason: 'goal_met' | 'deadline'; accumulated_sleep_minutes: number } | null;
+}
+
+export interface SessionDetail extends SessionSummary {
+  epochs: { t: string; label: EpochLabel; sleep_probability: number | null }[];
+}
+
+export interface DaySummary {
+  date: string;
+  total_sleep_minutes: number | null; // 기록 없는 날은 null
+  nap_minutes: number;
+  goal_minutes: number;
+  sessions: SessionSummary[];
+}
+
+export interface SleepDebt {
+  status: 'insufficient' | 'met' | 'temporary' | 'persistent';
+  debt_minutes: number | null;
+  period: { from: string; to: string };
+  valid_days: number;
+  total_days: number;
+  evidence_dates: string[];
+  suggestion: { add_minutes: number; new_goal_minutes: number; recommended_bedtime: string } | null;
+}
+
+export interface BoardEvent {
+  seq: number;
+  type: 'state_changed' | 'sleep_onset' | 'wake' | 'session_end' | 'alarm';
+  at: string;
+  payload: Record<string, unknown>;
+}
+
+export interface EventsResponse {
+  events: BoardEvent[];
+  latest_seq: number;
+}
+
+export interface Calibration {
+  status: 'idle' | 'running' | 'passed' | 'failed' | 'cancelled';
+  active_profile: { id: string; completed_at: string } | null;
+  steps: { key: string; guide: string }[];
+  step_index: number | null;
+  progress: number;
+}
