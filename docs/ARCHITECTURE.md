@@ -15,18 +15,18 @@
 ## 구조
 
 ```
-[MR60BHA2] --UART--> [Pi Zero 2 W: 판정·세션·알람·코칭·SQLite] <--HTTP/JSON-- [앱 (React + Capacitor)]
+[IWR6843ISK-ODS] --USB-UART--> [Pi Zero 2 W: 판정·세션·알람·코칭·SQLite] <--HTTP/JSON-- [앱 (React + Capacitor)]
                                      ^
                                      +--HTTP 폴링(수 초)-- [SmartThings Edge Driver (Lua, 허브)] → 루틴
 ```
 
-센서 연결은 설계서에 UART 직결로 적혀 있으나 결정사항 문서에서는 미결이다([HARDWARE](HARDWARE.md)).
+센서는 MR60BHA2 미도착으로 IWR6843ISK-ODS를 USB-UART(CP2105, 포트 2개)로 연결한다([ADR-0007](adr/0007-sensor-iwr6843.md), [HARDWARE](HARDWARE.md)). 설계서는 MR60BHA2 UART 직결 기준이다.
 
 ## 인터페이스
 
 | 구간 | 방식 | 상세 |
 | --- | --- | --- |
-| 센서 ↔ 보드 | UART (미결) | 설계서 2.1 |
+| 센서 ↔ 보드 | USB-UART(CP2105): CLI 115200bps, 데이터 921600bps. 출력 형식은 펌웨어에 따라 미정 | [HARDWARE](HARDWARE.md#센서-연결--iwr6843isk-ods). 설계서 2.1은 MR60BHA2 기준 |
 | 앱 ↔ 보드 | 같은 Wi-Fi의 HTTP/JSON, 포트 8000. mDNS 검색 또는 IP 입력, 페어링 토큰 | 설계서 2.2, 부록 A API 목록, [연결 구현 계획](APP_BOARD_CONNECTION_PLAN.md) |
 | 앱 → 보드 (처음 설치) | BLE로 Wi-Fi 정보 전달 (제안) | [ADR-0006](adr/0006-wifi-onboarding-ble.md), [연결 계획 6단계](APP_BOARD_CONNECTION_PLAN.md#6단계--처음-설치-wi-fi-설정-ble-제안) |
 | SmartThings ↔ 보드 | Edge Driver가 `/events?after={seq}`를 수 초마다 조회 | 설계서 2.3, [ADR-0003](adr/0003-outputs-and-smartthings.md) |

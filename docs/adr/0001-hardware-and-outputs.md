@@ -1,6 +1,6 @@
 # ADR-0001: 기본 하드웨어와 출력 방식
 
-- 상태: **Accepted** — 기존 확정 사항 이관. "기본 알람: 부저"는 [ADR-0003](0003-outputs-and-smartthings.md)으로 **Superseded**.
+- 상태: **Accepted** — 기존 확정 사항 이관. "기본 알람: 부저"는 [ADR-0003](0003-outputs-and-smartthings.md)으로, "기본 센서: MR60BHA2"는 [ADR-0007](0007-sensor-iwr6843.md)으로 **Superseded**.
 - 결정일: 원문에 미기록.
 - 근거: 기존 `팀_개발환경_기본계획.md` §1의 확정 사항. 문서 역할 분리 시 이관했다.
 - 관련 문서: [HARDWARE](../HARDWARE.md), [ARCHITECTURE](../ARCHITECTURE.md).
@@ -11,7 +11,7 @@
 
 ## 결정
 
-- 기본 센서: MR60BHA2.
+- ~~기본 센서: MR60BHA2.~~ → MR60BHA2 미도착으로 IWR6843ISK-ODS 사용. [ADR-0007](0007-sensor-iwr6843.md) 참조.
 - 기본 실행 보드: 라즈베리파이 Zero 2.
 - ~~기본 알람: 부저.~~ → 삭제. [ADR-0003](0003-outputs-and-smartthings.md) 참조.
 - 스마트홈: SmartThings와 연동.
@@ -20,7 +20,7 @@
 
 ### 이후 구체화된 사항
 
-[설계 결정사항](../DESIGN_DECISIONS.md)에서 보드는 Raspberry Pi Zero 2 W(64비트 Raspberry Pi OS Lite), 센서는 Seeed MR60BHA2로 구체화되었고, 연구 장비 TI IWR6843ISK-ODS는 제품 경로와 분리한다. 사양은 [HARDWARE](../HARDWARE.md)에서 관리한다.
+[설계 결정사항](../DESIGN_DECISIONS.md)에서 보드는 Raspberry Pi Zero 2 W(64비트 Raspberry Pi OS Lite), 센서는 Seeed MR60BHA2로 구체화되었고, 연구 장비 TI IWR6843ISK-ODS는 제품 경로와 분리한다. 이후 MR60BHA2가 도착하지 않아 IWR6843ISK-ODS를 제품 센서로 쓴다([ADR-0007](0007-sensor-iwr6843.md), 2026-12-01). 사양은 [HARDWARE](../HARDWARE.md)에서 관리한다.
 
 ## 선택 이유와 대안
 

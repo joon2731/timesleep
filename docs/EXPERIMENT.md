@@ -6,7 +6,7 @@
 
 | 단계 | 수행 및 확인 | 상세 기준·결과 반영 위치 |
 | --- | --- | --- |
-| 1. 장비 연결과 출력 확인 | 센서 연결 방식(A/B) 결정, 센서 실제 출력·단위·주기, 보드 연결. IWR6843 Pi 연결 | [HARDWARE](HARDWARE.md) |
+| 1. 장비 연결과 출력 확인 | IWR6843ISK-ODS 펌웨어(데모) 선택, Pi Zero 2 W USB 연결, 실제 출력 항목·단위·주기 확인. 설치 높이·각도 기본값 확인 | [HARDWARE](HARDWARE.md), [ADR-0007](adr/0007-sensor-iwr6843.md) |
 | 2. 공통 환경 고정 | OS·Python·uv·패키지 검증. 다른 팀원이 안내만으로 환경 구성과 샘플 실행 가능 여부 확인 | [README](../README.md), [ADR-0002](adr/0002-development-environment.md) |
 | 3. 수집과 재생 구현 | 시간 정보가 있는 데이터 저장·재생과 연결 끊김·누락·비정상값 표시 확인 | [ARCHITECTURE](ARCHITECTURE.md), [DATA_SCHEMA](DATA_SCHEMA.md) |
 | 4. 수면 판정 알고리즘 | 보드에서 도는 30초 판정 알고리즘 개발·평가. 알고리즘은 개발 중이라 내용을 비워 둔다 | [ADR-0005](adr/0005-sleep-inference-location.md) |
