@@ -9,6 +9,8 @@ export interface BoardInfo {
   sensor_firmware: string;
   board: string;
   timezone: string;
+  /** 보드 호스트 이름. 앱이 `<hostname>.local`로 다시 찾을 때 쓴다 */
+  hostname?: string;
   mock?: boolean;
 }
 

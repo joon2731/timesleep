@@ -27,6 +27,7 @@
 | --- | --- | --- |
 | 센서 ↔ 보드 | UART (미결) | 설계서 2.1 |
 | 앱 ↔ 보드 | 같은 Wi-Fi의 HTTP/JSON, 포트 8000. mDNS 검색 또는 IP 입력, 페어링 토큰 | 설계서 2.2, 부록 A API 목록, [연결 구현 계획](APP_BOARD_CONNECTION_PLAN.md) |
+| 앱 → 보드 (처음 설치) | BLE로 Wi-Fi 정보 전달 (제안) | [ADR-0006](adr/0006-wifi-onboarding-ble.md), [연결 계획 6단계](APP_BOARD_CONNECTION_PLAN.md#6단계--처음-설치-wi-fi-설정-ble-제안) |
 | SmartThings ↔ 보드 | Edge Driver가 `/events?after={seq}`를 수 초마다 조회 | 설계서 2.3, [ADR-0003](adr/0003-outputs-and-smartthings.md) |
 
 - 현재 상태는 AWAY / IN_BED_AWAKE / ASLEEP / SENSOR_ERROR, 이벤트는 state_changed / sleep_onset / wake / session_end / alarm이다([DATA_SCHEMA](DATA_SCHEMA.md)).
@@ -35,6 +36,7 @@
 
 ## 보드 소프트웨어
 
+- 수면 추론(30초 판정)은 보드에서 한다([ADR-0005](adr/0005-sleep-inference-location.md)). 알고리즘은 개발 중이라 비워 둔다.
 - 모듈을 나누되 Python 프로세스 하나로 실행해 512MB 메모리 안에서 동작하게 한다.
 - 센서 입력은 재생 입력으로 바꿔 끼울 수 있어야 한다. 센서 없이 판정·알람·연동을 개발하기 위함이다.
 - 모든 원본 데이터는 보드 안 SQLite 파일 하나에 저장한다([DATA_SCHEMA](DATA_SCHEMA.md)).
@@ -45,7 +47,7 @@
 | 디렉터리 초안 | 기능 |
 | --- | --- |
 | `src/sensors/` | 센서 연결, 수신 데이터 해석, 누락 및 연결 상태 처리, 재생 입력 |
-| `src/sleep/` | 30초 판정, 세션 처리(입면·각성·종료), 시간 집계 |
+| `src/sleep/` | 30초 판정(알고리즘 개발 중), 세션 처리(입면·각성·종료), 시간 집계 |
 | `src/alarm/` | 기상 일정과 알람 결정 |
 | `src/api/` | 앱·Edge Driver용 HTTP API |
 | `src/coaching/` | 수면 부족 지표와 제안 |
@@ -54,6 +56,6 @@
 ## 앱
 
 - 웹(React + TypeScript + Vite)으로 한 번 만들고 Capacitor로 감싸 Android·iOS 앱으로 만든다([ADR-0004](adr/0004-app-framework.md)).
-- 보드 통신은 `app/src/api.ts` 한 곳에 모은다. 추론 위치가 바뀌어도 주소와 응답 형식만 맞추면 화면 코드는 그대로 쓴다.
-- 앱에 저장하는 것은 토큰, 마지막 연결 주소, 첫 실행 동의 여부뿐이다.
+- 보드 통신은 `app/src/api.ts` 한 곳에, 보드 찾기는 `app/src/discovery.ts` 한 곳에 모은다. 실제 보드가 가짜 보드 서버와 같은 주소·응답 형식을 주면 화면 코드는 그대로 쓴다.
+- 앱에 저장하는 것은 토큰, 마지막 연결 주소, 첫 실행 동의 여부다. 기기 찾기 1단계에서 보드의 `device_id`와 호스트 이름을 더했다(주소가 바뀌면 다시 찾는 데 쓴다, [연결 구현 계획](APP_BOARD_CONNECTION_PLAN.md)).
 - 네이티브로 붙일 기능: mDNS 기기 검색, 알람(정확한 시각 예약, 백그라운드 실행, 잠금 화면 위 울림), 토큰 암호화 저장.

@@ -5,7 +5,7 @@
 | 장비 | 역할 | 사양과 확인 결과 |
 | --- | --- | --- |
 | Seeed MR60BHA2 | 제품 센서 | 재실 6m, 호흡·심박 1.5m, 5V/1A. 수집 항목: 재실, 거리, 호흡수, 심박수, 위상(움직임). 연결 방식 미결(아래) |
-| Raspberry Pi Zero 2 W | 제어보드. 판정·세션·알람·코칭·저장 | 512MB RAM, 2.4GHz Wi-Fi만 지원, **RTC 없음**(NTP 동기화 전 알람 판단 보류). OS는 64비트 Raspberry Pi OS Lite |
+| Raspberry Pi Zero 2 W | 제어보드. 판정·세션·알람·코칭·저장 | 512MB RAM, 2.4GHz Wi-Fi만 지원, **RTC 없음**(NTP 동기화 전 알람 판단 보류). OS는 64비트 Raspberry Pi OS Lite. 처음 설치 Wi-Fi 설정에 BLE 사용 제안 — Python BLE 서버 동작 미확인([ADR-0006](adr/0006-wifi-onboarding-ble.md)) |
 | TI IWR6843ISK-ODS | 연구 장비. 보정·원시 데이터 알고리즘 검증용, 제품 경로와 분리 | USB-UART(CP2105) 포트 2개: CLI 115200bps, 데이터 921600bps. 2026-11-30 기준 Pi 연결 테스트 시작 전 |
 | SmartThings 허브 | Edge Driver 실행 | 개발에 SmartThings v3 Hub 사용 — [드라이버 README](../sleepai-app/smartthings-driver/README.md) |
 

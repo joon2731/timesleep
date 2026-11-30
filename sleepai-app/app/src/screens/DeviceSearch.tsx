@@ -1,67 +1,99 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { board, defaultAddr, normalizeAddr, store } from '../api';
-import type { BoardInfo } from '../types';
+import { normalizeAddr } from '../api';
+import { discover, probe, remember, type Found, type Progress, type Via } from '../discovery';
 import { Card, Screen } from '../ui';
 
-type Found = { addr: string; info: BoardInfo };
+const VIA_LABEL: Record<Via, string> = {
+  last: '마지막 연결',
+  default: '기본 주소',
+  name: '이름',
+  scan: '같은 대역',
+};
+
+function progressText(p: Progress | null): string {
+  if (!p || p.phase === 'quick') return '찾는 중…';
+  if (p.phase === 'scan') {
+    return `${p.subnets.map((s) => `${s}.x`).join(', ')} 확인 중 (${p.done}/${p.total})`;
+  }
+  return '';
+}
 
 export default function DeviceSearch() {
   const nav = useNavigate();
   const [found, setFound] = useState<Found[]>([]);
   const [searching, setSearching] = useState(true);
+  const [progress, setProgress] = useState<Progress | null>(null);
   const [ip, setIp] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
+  const ctrlRef = useRef<AbortController | null>(null);
 
-  // 웹에서는 mDNS 검색을 할 수 없어 기본 주소만 확인한다.
-  // 앱으로 감쌀 때 이 자리에 네이티브 mDNS 검색을 붙인다.
+  // 검색 로직은 discovery.ts에 있다. 네이티브 단계에서는 그 파일만 mDNS로 바꾼다.
   const search = async () => {
+    ctrlRef.current?.abort();
+    const ctrl = new AbortController();
+    ctrlRef.current = ctrl;
+    setFound([]);
+    setProgress(null);
     setSearching(true);
-    const candidates = Array.from(new Set([store.addr ?? defaultAddr(), defaultAddr()]));
-    const results: Found[] = [];
-    for (const addr of candidates) {
-      try { results.push({ addr, info: await board.info(addr) }); } catch { /* 응답 없음 */ }
-    }
-    setFound(results);
-    setSearching(false);
+    await discover({
+      signal: ctrl.signal,
+      onFound: (f) => { if (!ctrl.signal.aborted) setFound((prev) => [...prev, f]); },
+      onProgress: (p) => { if (!ctrl.signal.aborted) setProgress(p); },
+    });
+    if (!ctrl.signal.aborted) setSearching(false);
   };
-  useEffect(() => { search(); }, []);
+  const stop = () => { ctrlRef.current?.abort(); setSearching(false); };
 
-  const choose = (addr: string) => { store.addr = addr; nav('/pair'); };
+  useEffect(() => {
+    search();
+    return () => ctrlRef.current?.abort();
+  }, []);
+
+  const choose = (f: Pick<Found, 'addr' | 'info'>) => {
+    ctrlRef.current?.abort();
+    remember(f.addr, f.info);
+    nav('/pair');
+  };
 
   const connectByIp = async () => {
     setError(null);
     setChecking(true);
     const addr = normalizeAddr(ip);
-    try {
-      await board.info(addr);
-      choose(addr);
-    } catch {
-      setError(`${addr} 에서 보드를 찾지 못했어요. 주소와 Wi-Fi를 확인해 주세요.`);
-    } finally {
-      setChecking(false);
-    }
+    const info = await probe(addr, undefined, 4000);
+    setChecking(false);
+    if (info) choose({ addr, info });
+    else setError(`${addr} 에서 보드를 찾지 못했어요. 주소와 Wi-Fi를 확인해 주세요.`);
   };
+
+  const scannedNothing = !searching && progress?.phase === 'done' && progress.subnets.length === 0;
 
   return (
     <Screen title="기기 찾기">
       <p className="lead">같은 Wi-Fi에 있는 보드를 골라 주세요.</p>
       <Card label="찾은 보드">
-        {searching && <p className="muted">찾는 중…</p>}
-        {!searching && found.length === 0 && (
-          <p className="muted">찾은 보드가 없어요. 아래에 주소를 직접 넣어 주세요.</p>
-        )}
         {found.map((f) => (
-          <button key={f.addr} className="list-item" onClick={() => choose(f.addr)}>
+          <button key={f.info.device_id} className="list-item" onClick={() => choose(f)}>
             <span>
-              <strong>{f.info.device_id}</strong>
-              <small>{f.info.name} · {f.addr.replace(/^https?:\/\//, '')}</small>
+              <strong>{f.info.name}</strong>
+              <small>
+                {f.info.device_id} · {f.addr.replace(/^https?:\/\//, '')} · {VIA_LABEL[f.via]}
+              </small>
             </span>
             <span aria-hidden>›</span>
           </button>
         ))}
-        <button className="link" onClick={search} disabled={searching}>다시 찾기</button>
+        {searching && <p className="muted small">{progressText(progress)}</p>}
+        {!searching && found.length === 0 && (
+          <p className="muted">찾은 보드가 없어요. 아래에 주소를 직접 넣어 주세요.</p>
+        )}
+        {scannedNothing && (
+          <p className="muted small">앱 주소로 Wi-Fi 대역을 알 수 없어 주변 주소는 확인하지 않았어요.</p>
+        )}
+        {searching
+          ? <button className="link" onClick={stop}>그만 찾기</button>
+          : <button className="link" onClick={search}>다시 찾기</button>}
       </Card>
       <Card label="주소로 연결">
         <div className="field-row">

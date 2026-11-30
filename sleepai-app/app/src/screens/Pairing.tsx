@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { board, store } from '../api';
+import { remember } from '../discovery';
 import type { BoardInfo } from '../types';
 import { Card, Row, Screen } from '../ui';
 
@@ -12,7 +13,10 @@ export default function Pairing() {
 
   useEffect(() => {
     if (!store.addr) { nav('/search', { replace: true }); return; }
-    board.info(store.addr).then(setInfo).catch(() => setError('보드가 응답하지 않아요.'));
+    const addr = store.addr;
+    board.info(addr)
+      .then((i) => { remember(addr, i); setInfo(i); })
+      .catch(() => setError('보드가 응답하지 않아요.'));
   }, [nav]);
 
   const pair = async () => {

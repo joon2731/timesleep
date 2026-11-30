@@ -1,13 +1,17 @@
 // 보드(또는 가짜 보드 서버)와의 통신을 한곳에 모은다.
-// 추론 위치가 보드든 서버든, 앱은 이 파일의 주소만 바꾸면 된다.
+// 수면 추론도 보드에서 하므로(ADR-0005) 앱이 부르는 곳은 보드 하나다.
 import { useSyncExternalStore } from 'react';
 import type {
   BoardInfo, Calibration, DaySummary, EventsResponse, SessionDetail,
   Settings, SleepDebt, Status,
 } from './types';
 
-// 앱이 저장하는 것은 토큰, 마지막 연결 주소, 첫 실행 동의뿐이다 (설계서 3장).
-const K = { token: 'sleepai.token', addr: 'sleepai.addr', setup: 'sleepai.setup' };
+// 앱이 저장하는 것은 토큰, 마지막 연결 주소, 첫 실행 동의다 (설계서 3장).
+// 주소가 바뀌었을 때 같은 보드를 다시 찾으려고 device_id와 호스트 이름도 둔다 (연결 계획 1단계).
+const K = {
+  token: 'sleepai.token', addr: 'sleepai.addr', setup: 'sleepai.setup',
+  deviceId: 'sleepai.deviceId', host: 'sleepai.host',
+};
 const read = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const write = (k: string, v: string | null) => {
   try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* 저장 불가 환경 */ }
@@ -18,6 +22,10 @@ export const store = {
   set token(v: string | null) { write(K.token, v); },
   get addr() { return read(K.addr); },
   set addr(v: string | null) { write(K.addr, v); },
+  get deviceId() { return read(K.deviceId); },
+  set deviceId(v: string | null) { write(K.deviceId, v); },
+  get host() { return read(K.host); },
+  set host(v: string | null) { write(K.host, v); },
   get setupDone() { return read(K.setup) === '1'; },
   set setupDone(v: boolean) { write(K.setup, v ? '1' : null); },
 };

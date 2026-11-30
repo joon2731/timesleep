@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { board, onSignal, store } from './api';
+import { board, onSignal, store, useConn } from './api';
+import { relocate, remember } from './discovery';
 import { fmtMin, hm } from './format';
 import type { BoardEvent } from './types';
 import Setup from './screens/Setup';
@@ -59,6 +60,39 @@ export default function App() {
     const id = setInterval(tick, 3000);
     return () => { stop = true; clearInterval(id); };
   }, [connected]);
+
+  // 예전 버전에서 연결해 device_id가 없으면 한 번 받아 둔다 (다시 찾기에 필요)
+  useEffect(() => {
+    if (!connected || store.deviceId || !store.addr) return;
+    const addr = store.addr;
+    board.info(addr).then((info) => remember(addr, info)).catch(() => { /* 다음 실행 때 다시 */ });
+  }, [connected]);
+
+  // 연결이 끊기면 같은 device_id의 보드를 다시 찾아 주소를 고친다 (IP가 바뀐 경우).
+  // 잠깐 끊긴 것일 수 있어 5초 뒤 처음 찾고, 이후 끊긴 동안 60초마다 다시 찾는다.
+  const { online } = useConn();
+  useEffect(() => {
+    const deviceId = store.deviceId;
+    if (!connected || online || !deviceId) return;
+    const ctrl = new AbortController();
+    let running = false;
+    const attempt = async () => {
+      if (running || document.hidden) return;
+      running = true;
+      try {
+        const addr = await relocate(deviceId, ctrl.signal);
+        if (addr && addr !== store.addr && !ctrl.signal.aborted) {
+          store.addr = addr;
+          setToast('보드 주소가 바뀌어 다시 연결했어요');
+        }
+      } finally {
+        running = false;
+      }
+    };
+    const first = setTimeout(attempt, 5000);
+    const id = setInterval(attempt, 60000);
+    return () => { ctrl.abort(); clearTimeout(first); clearInterval(id); };
+  }, [connected, online]);
 
   useEffect(() => {
     if (!toast) return;

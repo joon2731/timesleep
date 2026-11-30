@@ -8,6 +8,8 @@
 | [0002](0002-development-environment.md) | 공통 개발환경 | Proposed — 기존 초안 이관, 검증 후 고정 |
 | [0003](0003-outputs-and-smartthings.md) | 출력 방식 변경과 SmartThings 연동 | Accepted — 0001의 부저 알람 대체 |
 | [0004](0004-app-framework.md) | 앱 프레임워크 (React + Capacitor) | Accepted — 2026-11-16 |
+| [0005](0005-sleep-inference-location.md) | 수면 추론 위치 (보드) | Accepted — 2026-12-01. 알고리즘은 개발 중 |
+| [0006](0006-wifi-onboarding-ble.md) | 보드 첫 Wi-Fi 연결 방식 (BLE) | Proposed — 2026-12-01. Pi BLE 검증 후 확정 |
 
 ## 작성 방식
 

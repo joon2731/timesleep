@@ -329,6 +329,7 @@ def info():
         "sensor_firmware": "MR60BHA2 (테스트 값)",
         "board": "Raspberry Pi Zero 2 W (테스트 값)",
         "timezone": "Asia/Seoul",
+        "hostname": socket.gethostname(),
         "mock": True,
     }
 
