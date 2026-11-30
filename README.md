@@ -14,6 +14,7 @@
 | [DATA_SCHEMA](docs/DATA_SCHEMA.md) | 모듈 간 공통 데이터 형식 초안 |
 | [EXPERIMENT](docs/EXPERIMENT.md) | 개발·검증 순서, 실험과 결과 기록 형식 |
 | [ADR 목록](docs/adr/README.md) | 기술 선택의 상태, 근거, 변경 이력 |
+| [앱 ↔ 보드 연결 계획](docs/APP_BOARD_CONNECTION_PLAN.md) | 앱과 보드 연결 구현 단계 (초안) |
 | [AI_CONTEXT](AI_CONTEXT.md) | 모든 AI 도구가 공유할 문서 탐색 컨텍스트 |
 | [AGENTS](AGENTS.md) | AI 에이전트의 저장소 작업 규칙 |
 
