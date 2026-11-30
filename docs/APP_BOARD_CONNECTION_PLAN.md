@@ -1,6 +1,6 @@
 # 앱 ↔ 보드 연결 구현 계획
 
-> 상태: **초안 (2026-12-01)**. 1단계(웹 기기 찾기)는 구현했다. 아이폰 Safari 확인은 아직이다. 나머지 단계는 구현 전 계획이다. 6단계(처음 설치 Wi-Fi 설정)는 설계서에 없는 절차라 [ADR-0006](adr/0006-wifi-onboarding-ble.md)에 제안으로 둔다. 6단계 코드는 만들었고, 라즈베리파이·아이폰 BLE 실기기 확인은 아직이다.
+> 상태: **초안 (2026-12-01 갱신)**. 1단계(웹 기기 찾기) 구현, 아이폰 Safari 확인은 아직. 5단계(iOS 네이티브)는 프로젝트 생성·아이폰 설치까지 했고 mDNS·Keychain은 남았다. 6단계(처음 설치 Wi-Fi 설정, 설계서에 없는 절차라 [ADR-0006](adr/0006-wifi-onboarding-ble.md) 제안)는 sleep1 Pi와 아이폰으로 전체 흐름을 확인했다. 2·3·4·7단계는 구현 전이다.
 > 기준: [시스템 설계서](SYSTEM_DESIGN.md)(2026-11-30 반영본) 2.2 앱 ↔ 제어보드, 3장 앱 구조, 부록 A API 목록.
 > 설계서와 다른 선택을 하지 않는다. 설계서에 `[확인 필요]`로 남은 항목은 이 문서에서도 미결로 둔다.
 
@@ -11,7 +11,7 @@
 | 구분 | 상태 |
 | --- | --- |
 | 앱 | React + TypeScript + Vite 웹앱. 보드 통신은 `app/src/api.ts` 한 곳. 토큰 인증, 401 → 페어링 화면, 3초 간격 `/events` 조회, 연결 끊김 표시까지 구현됨 |
-| Capacitor | `capacitor.config.ts`와 의존성만 있음. `app/android`, `app/ios` 프로젝트는 없음 |
+| Capacitor | Capacitor 8. `app/ios` 프로젝트 있음(5단계). `app/android`는 없음 |
 | 보드 | 라즈베리파이에서 `mock-board/server.py`(FastAPI, 8000번)가 실제 보드 역할을 함. 센서·수면 판정 없이 SSH `sleepai` 명령으로 상태를 바꿈 |
 | SmartThings | Edge Driver가 SSDP로 보드를 찾아 `client=smartthings`로 페어링하고 `/events`를 조회함. 동작 확인됨 |
 
