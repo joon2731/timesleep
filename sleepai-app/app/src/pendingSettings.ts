@@ -45,7 +45,8 @@ export function clearPending() { write(null); }
 export function diffSettings(before: Settings, after: Settings): Partial<Settings> {
   const out: Partial<Settings> = {};
   (Object.keys(after) as (keyof Settings)[]).forEach((k) => {
-    if (after[k] !== before[k]) (out as Record<string, unknown>)[k] = after[k];
+    // 일정 목록처럼 안에 든 값이 있는 항목도 내용으로 비교한다
+    if (JSON.stringify(after[k]) !== JSON.stringify(before[k])) (out as Record<string, unknown>)[k] = after[k];
   });
   return out;
 }

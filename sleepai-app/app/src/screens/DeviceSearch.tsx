@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { normalizeAddr } from '../api';
 import { discover, probe, remember, type Found, type Progress, type Via } from '../discovery';
-import { Card, Screen } from '../ui';
+import { Icon } from '../icons';
+import { Screen } from '../ui';
 
 const VIA_LABEL: Record<Via, string> = {
   last: '마지막 연결',
@@ -10,14 +11,6 @@ const VIA_LABEL: Record<Via, string> = {
   name: '이름',
   scan: '같은 대역',
 };
-
-function progressText(p: Progress | null): string {
-  if (!p || p.phase === 'quick') return '찾는 중…';
-  if (p.phase === 'scan') {
-    return `${p.subnets.map((s) => `${s}.x`).join(', ')} 확인 중 (${p.done}/${p.total})`;
-  }
-  return '';
-}
 
 export default function DeviceSearch() {
   const nav = useNavigate();
@@ -71,33 +64,50 @@ export default function DeviceSearch() {
 
   return (
     <Screen title="기기 찾기">
-      <p className="lead">같은 Wi-Fi에 있는 보드를 골라 주세요.</p>
-      <Card label="찾은 보드">
-        {found.map((f) => (
-          <button key={f.info.device_id} className="list-item" onClick={() => choose(f)}>
-            <span>
-              <strong>{f.info.name}</strong>
-              <small>
-                {f.info.device_id} · {f.addr.replace(/^https?:\/\//, '')} · {VIA_LABEL[f.via]}
-              </small>
+      {/* 찾는 중일 때만 파동이 움직인다. 앱 전체에서 유일한 자동 애니메이션 */}
+      <div className={searching ? 'radar on' : 'radar'} aria-hidden>
+        <i /><i /><i />
+        <span className="core"><Icon name="device" /></span>
+      </div>
+      <p className="radar-text" role="status">
+        {searching ? '같은 Wi-Fi에서 보드를 찾고 있어요' : found.length ? `보드 ${found.length}개를 찾았어요` : '찾은 보드가 없어요'}
+        {searching && progress?.phase === 'scan' && (
+          <>
+            <br />
+            <span className="small">
+              <span className="num">{progress.subnets.map((s) => `${s}.x`).join(', ')}</span> 확인 중{' '}
+              <span className="num">{progress.done} / {progress.total}</span>
             </span>
-            <span aria-hidden>›</span>
-          </button>
-        ))}
-        {searching && <p className="muted small">{progressText(progress)}</p>}
-        {!searching && found.length === 0 && (
-          <p className="muted">찾은 보드가 없어요. 아래에 주소를 직접 넣어 주세요.</p>
+          </>
         )}
-        {scannedNothing && (
-          <p className="muted small">앱 주소로 Wi-Fi 대역을 알 수 없어 주변 주소는 확인하지 않았어요.</p>
-        )}
-        {searching
-          ? <button className="link" onClick={stop}>그만 찾기</button>
-          : <button className="link" onClick={search}>다시 찾기</button>}
-      </Card>
-      <Card label="주소로 연결">
-        <div className="field-row">
+        {!searching && found.length === 0 && <><br /><span className="small">아래에 주소를 직접 넣어 주세요.</span></>}
+      </p>
+
+      {found.length > 0 && (
+        <div className="list found">
+          {found.map((f) => (
+            <button key={f.info.device_id} className="li" onClick={() => choose(f)}>
+              <span>
+                <b>{f.info.name}</b>
+                <small>{f.info.device_id}, {f.addr.replace(/^https?:\/\//, '')}, {VIA_LABEL[f.via]}</small>
+              </span>
+              <Icon name="chev" className="chev" />
+            </button>
+          ))}
+        </div>
+      )}
+      {scannedNothing && (
+        <p className="small muted">앱 주소로 Wi-Fi 대역을 알 수 없어 주변 주소는 확인하지 않았어요.</p>
+      )}
+      {searching
+        ? <button className="link" style={{ alignSelf: 'center', marginTop: -10 }} onClick={stop}>그만 찾기</button>
+        : <button className="link" style={{ alignSelf: 'center', marginTop: -10 }} onClick={search}>다시 찾기</button>}
+
+      <section className="sec">
+        <h3>목록에 없다면 주소로 연결</h3>
+        <div className="field">
           <input
+            className="input"
             inputMode="url"
             placeholder="예: 192.168.0.12"
             value={ip}
@@ -108,15 +118,16 @@ export default function DeviceSearch() {
             {checking ? '확인 중' : '연결'}
           </button>
         </div>
-        {error && <p className="error">{error}</p>}
-        <p className="muted small">포트를 생략하면 8000번으로 연결해요.</p>
-      </Card>
-      <Card label="새 보드 설치">
-        <p className="muted small">아직 Wi-Fi에 연결하지 않은 보드는 블루투스로 Wi-Fi를 알려 줘요.</p>
-        <button className="btn" onClick={() => { ctrlRef.current?.abort(); nav('/wifi-setup'); }}>
-          블루투스로 Wi-Fi 설정하기
+        {error && <p className="small error" style={{ marginTop: 8 }}>{error}</p>}
+        <p className="small muted" style={{ marginTop: 8 }}>포트를 빼면 8000번으로 연결해요.</p>
+      </section>
+
+      <section className="sec">
+        <h3>아직 Wi-Fi에 연결하지 않은 새 보드</h3>
+        <button className="btn ghost" onClick={() => { ctrlRef.current?.abort(); nav('/wifi-setup'); }}>
+          <Icon name="bt" />블루투스로 Wi-Fi 설정하기
         </button>
-      </Card>
+      </section>
     </Screen>
   );
 }

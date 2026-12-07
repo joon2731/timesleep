@@ -2,12 +2,54 @@ import { useEffect, useState } from 'react';
 import { board, cached, useConn } from '../api';
 import { hm } from '../format';
 import type { Calibration as Calib } from '../types';
-import { Card, Loading, OfflineNote, Screen } from '../ui';
+import { Loading, OfflineNote, Screen } from '../ui';
+
+type Install = { height_m: number; distance_m: number; angle_deg: number };
+
+const FIELDS: { key: keyof Install; label: string; step: number; min: number; max: number; unit: string }[] = [
+  { key: 'height_m', label: '센서 높이', step: 0.1, min: 0.1, max: 3, unit: 'm' },
+  { key: 'distance_m', label: '침대까지 거리', step: 0.1, min: 0.1, max: 3, unit: 'm' },
+  { key: 'angle_deg', label: '각도', step: 5, min: 0, max: 90, unit: '°' },
+];
+
+const fmt = (key: keyof Install, v: number) => (key === 'angle_deg' ? `${v}°` : `${v.toFixed(1)} m`);
+
+function dateTime(iso: string): string {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}/${d.getDate()} ${hm(iso)}`;
+}
+
+/** 옆모습 그림: 센서 높이·거리·각도가 무엇을 재는지 보여 준다 */
+function Diagram({ v }: { v: Install }) {
+  return (
+    <div className="diagram">
+      <svg viewBox="0 0 320 150" role="img"
+        aria-label={`센서 높이 ${fmt('height_m', v.height_m)}, 침대까지 ${fmt('distance_m', v.distance_m)}, 각도 ${v.angle_deg}도`}>
+        <line x1="10" y1="130" x2="310" y2="130" stroke="var(--line)" strokeWidth="1.5" />
+        <rect x="150" y="100" width="150" height="22" rx="6" fill="var(--raise)" />
+        <rect x="150" y="92" width="34" height="10" rx="4" fill="var(--raise)" />
+        <line x1="150" y1="122" x2="150" y2="130" stroke="var(--raise)" strokeWidth="4" />
+        <line x1="296" y1="122" x2="296" y2="130" stroke="var(--raise)" strokeWidth="4" />
+        <rect x="34" y="34" width="14" height="22" rx="4" fill="var(--sleep)" />
+        <path d="M48 45 L200 96" stroke="var(--sleep)" strokeDasharray="4 4" strokeWidth="1.5" />
+        <path d="M48 45 L48 130" stroke="var(--muted)" strokeWidth="1" strokeDasharray="2 3" />
+        <path d="M48 70 A 25 25 0 0 0 72 53" fill="none" stroke="var(--dawn)" strokeWidth="1.5" />
+        <text x="40" y="92" textAnchor="end">{v.height_m.toFixed(1)}</text>
+        <text className="lbl" x="40" y="106" textAnchor="end">m</text>
+        <line x1="48" y1="140" x2="150" y2="140" stroke="var(--muted)" strokeWidth="1" />
+        <text x="99" y="148" textAnchor="middle" style={{ fontSize: 11 }}>{fmt('distance_m', v.distance_m)}</text>
+        <text x="80" y="74" style={{ fill: 'var(--dawn)' }}>{v.angle_deg}°</text>
+        <text className="lbl" x="58" y="30">센서</text>
+        <text className="lbl" x="225" y="88">침대</text>
+      </svg>
+    </div>
+  );
+}
 
 export default function Calibration() {
   const conn = useConn();
   const [c, setC] = useState<Calib | null>(() => cached<Calib>('/calibration'));
-  const [install, setInstall] = useState({ height_m: 1.0, distance_m: 1.0, angle_deg: 45 });
+  const [install, setInstall] = useState<Install>({ height_m: 1.0, distance_m: 1.0, angle_deg: 45 });
   const [error, setError] = useState<string | null>(null);
 
   const load = () => board.calibration().then(setC).catch((e) => setError(e.message));
@@ -31,69 +73,84 @@ export default function Calibration() {
   const cancel = async () => {
     try { setC(await board.cancelCalibration()); } catch { /* 연결 끊김은 상단에 표시된다 */ }
   };
-  const num = (key: keyof typeof install) => (e: React.ChangeEvent<HTMLInputElement>) =>
-    setInstall({ ...install, [key]: Number(e.target.value) });
+  const bump = (f: (typeof FIELDS)[number], dir: 1 | -1) => {
+    const next = Math.round((install[f.key] + dir * f.step) * 10) / 10;
+    setInstall({ ...install, [f.key]: Math.min(f.max, Math.max(f.min, next)) });
+  };
 
+  const n = c.steps.length;
+  const idx = c.step_index ?? 0;
   const step = c.step_index !== null ? c.steps[c.step_index] : null;
+  // 지금 단계 안에서 얼마나 왔는지 (전체 진행률을 단계 수로 나눠 근사)
+  const within = Math.min(1, Math.max(0, c.progress * n - idx));
+  const prev = c.active_profile ? dateTime(c.active_profile.completed_at) : null;
 
   return (
     <Screen title="설치 보정" back="/device">
       <OfflineNote />
-      <Card label="설치 조건">
-        <label className="time-row"><span>센서 높이 (m)</span>
-          <input type="number" step="0.1" min="0" value={install.height_m} disabled={running} onChange={num('height_m')} />
-        </label>
-        <label className="time-row"><span>침대까지 거리 (m)</span>
-          <input type="number" step="0.1" min="0" value={install.distance_m} disabled={running} onChange={num('distance_m')} />
-        </label>
-        <label className="time-row"><span>각도 (°)</span>
-          <input type="number" step="5" min="0" max="90" value={install.angle_deg} disabled={running} onChange={num('angle_deg')} />
-        </label>
-        <p className="muted small">기본값은 제조사 권장 조건이에요.</p>
-      </Card>
+      <Diagram v={install} />
+      <div className="list">
+        {FIELDS.map((f) => (
+          <div key={f.key} className="li">
+            <span>{f.label}</span>
+            <span className="mini-step">
+              <button className="round" aria-label={`${f.label} 줄이기`} disabled={running || install[f.key] <= f.min}
+                onClick={() => bump(f, -1)}>−</button>
+              <span className="num" aria-live="polite">{fmt(f.key, install[f.key])}</span>
+              <button className="round" aria-label={`${f.label} 늘리기`} disabled={running || install[f.key] >= f.max}
+                onClick={() => bump(f, 1)}>+</button>
+            </span>
+          </div>
+        ))}
+      </div>
+      {!running && <p className="small muted" style={{ marginTop: -12 }}>기본값은 제조사 권장 조건이에요.</p>}
 
       {running && (
-        <Card label="보정 진행 중" tone="tint">
-          <div className="strong">
-            {c.step_index !== null && `${c.step_index + 1} / ${c.steps.length}단계`}
+        <section className="progress" aria-live="polite">
+          <div className="dots" role="progressbar" aria-valuenow={Math.round(c.progress * 100)}
+            aria-valuemin={0} aria-valuemax={100} aria-label="보정 진행">
+            {c.steps.map((s, i) => (
+              <i key={s.key} className={i < idx ? 'done' : undefined}
+                style={i === idx ? { background: `linear-gradient(90deg, var(--sleep) ${within * 100}%, var(--raise) ${within * 100}%)` } : undefined} />
+            ))}
           </div>
-          <div>{step?.guide ?? '안내 문구에 따라 진행해 주세요'}</div>
-          <div className="progress" role="progressbar" aria-valuenow={Math.round(c.progress * 100)}
-            aria-valuemin={0} aria-valuemax={100}>
-            <div style={{ width: `${c.progress * 100}%` }} />
-          </div>
-          <p className="muted small">테스트용이라 단계 시간을 짧게 줄였어요. 실제 측정 절차는 확정 후 반영해요.</p>
-        </Card>
+          <div className="step"><span className="num">{idx + 1} / {n}</span>단계</div>
+          <div className="guide">{step?.guide ?? '안내에 따라 진행해 주세요'}</div>
+          <p className="small muted">
+            {prev ? `이전 보정(${prev})은 통과할 때까지 그대로 쓰여요. ` : ''}
+            테스트용이라 단계 시간을 짧게 줄였어요. 실제 측정 절차는 확정 후 반영해요.
+          </p>
+        </section>
       )}
 
       {c.status === 'passed' && (
-        <Card label="결과" tone="tint">
-          <div className="strong">통과</div>
-          <div className="muted">보정값을 보드에 저장했어요.</div>
-        </Card>
+        <section className="progress">
+          <p className="result ok">보정을 통과했어요</p>
+          <p className="small muted">보정값을 보드에 저장했어요.</p>
+        </section>
       )}
       {c.status === 'failed' && (
-        <Card label="결과" tone="warn">
-          <div className="strong">실패</div>
-          <div className="muted">센서 위치와 각도를 확인한 뒤 다시 시도해 주세요. 이전 보정은 그대로 유지돼요.</div>
-        </Card>
+        <section className="progress">
+          <p className="result warn-text">보정하지 못했어요</p>
+          <p className="small muted">센서 위치와 각도를 확인한 뒤 다시 시도해 주세요. 이전 보정은 그대로 유지돼요.</p>
+        </section>
       )}
       {c.status === 'cancelled' && (
-        <Card label="결과"><div>보정을 취소했어요. 이전 보정은 그대로 유지돼요.</div></Card>
+        <p className="note">보정을 취소했어요. 이전 보정은 그대로 유지돼요.</p>
       )}
 
-      <Card label="현재 적용 중인 보정">
-        {c.active_profile
-          ? <div>{new Date(c.active_profile.completed_at).toLocaleDateString('ko-KR')} {hm(c.active_profile.completed_at)} 완료</div>
-          : <div className="muted">아직 보정한 적이 없어요.</div>}
-      </Card>
+      {!running && (
+        <p className="small muted">{prev ? `지금 쓰는 보정: ${prev}` : '아직 보정한 적이 없어요.'}</p>
+      )}
 
-      {error && <p className="error">{error}</p>}
-      {running
-        ? <button className="btn big" onClick={cancel}>보정 취소</button>
-        : <button className="btn primary big" disabled={!conn.online} onClick={start}>
-            {c.active_profile ? '다시 보정하기' : '보정 시작'}
-          </button>}
+      <div className="dock">
+        {running
+          ? <button className="btn ghost" onClick={cancel}>보정 취소</button>
+          : <button className="btn primary" disabled={!conn.online} onClick={start}>
+              {c.active_profile ? '다시 보정하기' : '보정 시작'}
+            </button>}
+        {error && <p className="hint error">{error}</p>}
+      </div>
     </Screen>
   );
 }

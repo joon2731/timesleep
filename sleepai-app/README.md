@@ -46,7 +46,8 @@ npm run dev
 | WifiSetup (새 보드 설치) | `#/wifi-setup` | BLE (wifi-setup), 접속 후 /info |
 | Pairing | `#/pair` | /info, /pair |
 | Home | `#/home` | /status, /events, /sessions/current/end |
-| SleepSettings | `#/settings` | /settings. 연결이 끊기면 변경을 모아 두었다가 다음 연결 때 보낸다(ADR-0008) |
+| SleepSettings | `#/settings` | /settings. 수면 목표와 요일별 수면 일정 목록(ADR-0010). 연결이 끊기면 변경을 모아 두었다가 다음 연결 때 보낸다(ADR-0008) |
+| ScheduleEdit | `#/settings/:id` | /settings. 일정 하나의 요일·다이얼·알람 편집과 목표 충족 표시, `new`는 새 일정 |
 | History | `#/history` | /sessions |
 | SessionDetail | `#/session/:id` | /sessions/{id} |
 | Coaching | `#/coaching` | /sleep-debt, /settings. 수면 도움 정보는 앱 고정 문구(`app/src/sleepTips.ts`) |
@@ -54,6 +55,10 @@ npm run dev
 | DeviceInfo | `#/device` | /info, /status, /pair |
 
 알람 울림 화면은 /events로 알람 이벤트를 받으면 어느 화면에서든 전체 화면으로 뜬다.
+
+화면 디자인은 [시안](design/ui-draft-v1.html)과 [앱 UI 개편 계획](../docs/APP_UI_REDESIGN_PLAN.md)을 따른다.
+글꼴(Fraunces, IBM Plex Sans KR, 둘 다 OFL)은 인터넷 없이도 보이도록 `app/public/fonts/`에 넣어 두었다.
+글자 범위를 바꾸려면 `tools/subset_fonts.py`로 다시 만든다(`pip install fonttools brotli` 필요).
 
 ## 프로토타입에서 실제와 다른 점
 
@@ -63,9 +68,9 @@ npm run dev
 - **설치 보정**: 단계 시간을 5초·5초·8초로 줄였고 항상 통과한다. 측정 절차는 미확정이다.
 - **새 보드 설치(BLE)**: 블루투스로 보드에 Wi-Fi를 알려 준다(ADR-0006, 제안). 아이폰 Safari는 Web Bluetooth가 없어 앱에서만 되고, 크롬은 웹에서도 된다.
   개발 서버에서 `#/wifi-setup?fake=1`로 열면 블루투스 없이 가짜 보드(코드 `123456`, 비밀번호 `sleepai123`)로 화면을 시험할 수 있다. 실제 보드와 BLE로는 아직 시험하지 않았다.
-- **테스트 영역**: DeviceInfo 화면 아래 "테스트 (프로토타입 전용)"에서 현재 상태 변경, 알람 발행,
+- **테스트 영역**: DeviceInfo 화면 아래 접힌 "테스트 도구 (프로토타입 전용)"에서 현재 상태 변경, 알람 발행,
   시각 동기·SmartThings 상태 변경, 토큰 폐기(401)를 눌러볼 수 있다. 서버의 `/dev/*` API를 쓴다.
-- **데이터**: 지난 7일 세션은 서버가 켜질 때 만드는 예시 값이고, 서버를 다시 켜면 처음으로 돌아간다.
+- **데이터**: 지난 7일 세션은 서버가 만드는 예시 값이다. 날짜가 바뀌면 오늘 기준(어제까지 7일)으로 다시 만들고, 서버를 다시 켜면 처음으로 돌아간다.
 
 ## API 응답 형식
 

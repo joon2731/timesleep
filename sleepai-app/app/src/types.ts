@@ -20,19 +20,44 @@ export interface Status {
   recent_movement: number | null;
   sensor: { ok: boolean; last_received_at: string };
   session_active: boolean;
+  /** 진행 중 세션의 침대 진입 시각. 세션이 없거나 이 값을 주지 않는 보드면 null/없음 */
+  bed_in_at?: string | null;
   accumulated_sleep_minutes: number;
+  /** 수면 목표 (하나) */
   goal_minutes: number;
+  /** 지금 자는(잘) 밤의 일정. 일어나는 날 기준. 일정이 없는 날은 null. 이 값을 주지 않는 이전 보드면 없음 */
+  tonight?: Tonight | null;
   next_alarm: { earliest: string; latest: string; status: string } | null;
   time_synced: boolean;
   smartthings_connected: boolean;
   calibration: { has_profile: boolean; completed_at: string | null };
 }
 
-export interface Settings {
-  goal_minutes: number;
-  alarm_enabled: boolean;
+/** 요일별 수면 일정 하나 (ADR-0010). 계획 수면 = 취침 → 가장 이른 기상 */
+export interface Schedule {
+  id: string;
+  /** 일어나는 날 기준 요일. 0=일 … 6=토. 한 요일은 일정 하나에만 */
+  days: number[];
+  bed_time: string;      // "23:30"
   wake_earliest: string; // "06:30"
   wake_latest: string;
+  alarm_enabled: boolean;
+}
+
+/** 보드 수면 설정 (애플 건강 방식). 목표는 하나, 일정은 요일별 취침·기상. 일정이 없는 요일은 알람 없이 기록만 */
+export interface Settings {
+  goal_minutes: number;
+  schedules: Schedule[];
+}
+
+export interface Tonight {
+  date: string;            // 일어나는 날 "2026-12-08"
+  schedule_id: string;
+  bed_time: string;        // ISO, 계획 취침
+  planned_minutes: number; // 계획 수면
+  wake_earliest: string;   // ISO
+  wake_latest: string;     // ISO
+  alarm_enabled: boolean;
 }
 
 export type EpochLabel = 'sleep' | 'wake' | 'away' | 'none';

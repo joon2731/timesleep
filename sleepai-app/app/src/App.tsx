@@ -11,6 +11,7 @@ import DeviceSearch from './screens/DeviceSearch';
 import Pairing from './screens/Pairing';
 import Home from './screens/Home';
 import SleepSettings from './screens/SleepSettings';
+import ScheduleEdit from './screens/ScheduleEdit';
 import History from './screens/History';
 import SessionDetail from './screens/SessionDetail';
 import Coaching from './screens/Coaching';
@@ -129,6 +130,7 @@ export default function App() {
         <Route path="/pair" element={<Pairing />} />
         <Route path="/home" element={<Guard><Home /></Guard>} />
         <Route path="/settings" element={<Guard><SleepSettings /></Guard>} />
+        <Route path="/settings/:id" element={<Guard><ScheduleEdit /></Guard>} />
         <Route path="/history" element={<Guard><History /></Guard>} />
         <Route path="/session/:id" element={<Guard><SessionDetail /></Guard>} />
         <Route path="/coaching" element={<Guard><Coaching /></Guard>} />
@@ -141,16 +143,15 @@ export default function App() {
 
       {alarm && (
         <div className="alarm" role="alertdialog" aria-label="알람">
-          <div className="alarm-time">{hm(alarm.at)}</div>
-          <div className="alarm-title">일어날 시간이에요</div>
-          <div className="alarm-reason">
-            {alarm.payload.reason === 'goal_met'
-              ? '목표 수면시간을 채웠어요'
-              : '최종 기상 시각이 됐어요'}
-            {typeof alarm.payload.accumulated_sleep_minutes === 'number' &&
-              ` · 누적 수면 ${fmtMin(alarm.payload.accumulated_sleep_minutes)}`}
-          </div>
-          <button className="btn primary big" onClick={() => setAlarm(null)}>알람 끄기</button>
+          <span className="num">{hm(alarm.at)}</span>
+          <div className="t">일어날 시간이에요</div>
+          <p className="r">
+            {alarm.payload.reason === 'goal_met' ? '목표 수면시간을 채웠어요' : '최종 기상 시각이 됐어요'}
+            {typeof alarm.payload.accumulated_sleep_minutes === 'number' && (
+              <><br />누적 수면 <b className="num">{fmtMin(alarm.payload.accumulated_sleep_minutes)}</b></>
+            )}
+          </p>
+          <button className="btn" onClick={() => setAlarm(null)}>알람 끄기</button>
           <p className="alarm-note">
             프로토타입: 울림 화면만 구현했어요. 백그라운드 실행과 소리는 네이티브 기능으로 붙여요.
           </p>
@@ -159,8 +160,8 @@ export default function App() {
 
       {upgrade && (
         <div className="alarm" role="alertdialog" aria-label="업데이트 안내">
-          <div className="alarm-title">앱 업데이트가 필요해요</div>
-          <div className="alarm-reason">보드와 앱의 버전이 맞지 않아요 (426).</div>
+          <div className="t">앱 업데이트가 필요해요</div>
+          <p className="r">보드와 앱의 버전이 맞지 않아요 (426).</p>
           <button className="btn" onClick={() => setUpgrade(false)}>닫기</button>
         </div>
       )}

@@ -95,12 +95,55 @@ def _save_tokens() -> None:
 TOKENS: dict[str, str] = _load_tokens()
 LAST_SEEN: dict[str, float] = {}  # client → 마지막으로 인증된 요청 시각
 
+# 수면 설정 (ADR-0010, 애플 건강 방식).
+# goal_minutes: 수면 목표 하나. 기록·코칭은 이 값과 비교하고, 코칭은 최근 7일 합으로 본다.
+# schedules: 요일별 일정. days는 일어나는 날 기준(0=일 … 6=토), 한 요일은 일정 하나에만.
+#   일정마다 취침 시각·기상 구간·알람. 알람은 그날 계획 수면(취침 → 이른 기상)을 채우면 구간 안에서 깨운다.
+#   어느 일정에도 없는 요일은 알람 없이 기록만 한다(목표 비교는 한다).
 SETTINGS = {
     "goal_minutes": 420,
-    "alarm_enabled": True,
-    "wake_earliest": "06:30",
-    "wake_latest": "07:00",
+    "schedules": [
+        {"id": "weekday", "days": [1, 2, 3, 4, 5], "bed_time": "23:30",
+         "wake_earliest": "06:30", "wake_latest": "07:00", "alarm_enabled": True},
+        {"id": "sat", "days": [6], "bed_time": "00:30",
+         "wake_earliest": "08:30", "wake_latest": "09:30", "alarm_enabled": False},
+    ],
 }
+
+
+def _min(hhmm: str) -> int:
+    h, m = map(int, hhmm.split(":"))
+    return h * 60 + m
+
+
+def planned_minutes(sch: dict) -> int:
+    """일정의 계획 수면: 취침 → 가장 이른 기상"""
+    return (_min(sch["wake_earliest"]) - _min(sch["bed_time"])) % 1440
+
+
+def _dow(d: date) -> int:
+    """0=일 … 6=토 (앱의 Date.getDay와 같은 번호)"""
+    return (d.weekday() + 1) % 7
+
+
+def schedule_for(d: date) -> Optional[dict]:
+    """d에 일어나는 날의 일정. 없으면 None"""
+    return next((x for x in SETTINGS["schedules"] if _dow(d) in x["days"]), None)
+
+
+def _at(d: date, hhmm: str) -> datetime:
+    h, m = map(int, hhmm.split(":"))
+    return datetime.combine(d, datetime.min.time(), KST) + timedelta(hours=h, minutes=m)
+
+
+def wake_day(t: datetime) -> date:
+    """t에 잠들면 일어나는 날. 오늘 일정의 최종 기상 전이면 오늘,
+    오늘 일정이 없으면 정오 전까지는 오늘, 그 밖에는 내일"""
+    t = t.astimezone(KST)
+    today = t.date()
+    sch = schedule_for(today)
+    cutoff = _at(today, sch["wake_latest"]) if sch else _at(today, "12:00")
+    return today if t < cutoff else today + timedelta(days=1)
 
 LIVE = {
     "state": "ASLEEP",  # AWAY / IN_BED_AWAKE / ASLEEP / SENSOR_ERROR
@@ -252,23 +295,40 @@ def _make_history() -> dict[str, dict]:
             continue
         bed_local = datetime.combine(day - timedelta(days=1), datetime.min.time(), KST) \
             + timedelta(hours=23, minutes=rng.randint(20, 55))
-        latest = datetime.combine(day, datetime.min.time(), KST) + timedelta(hours=7)
-        met = minutes >= 420
-        alarm = {
-            "fired_at": iso(latest - timedelta(minutes=rng.randint(8, 25)) if met else latest),
-            "reason": "goal_met" if met else "deadline",
-            "accumulated_sleep_minutes": minutes if met else minutes - 2,
-        }
+        # 목표는 하나. 알람은 그날 일어나는 요일 일정의 계획 수면 기준, 일정이 없는 날은 알람 없음
+        sch = schedule_for(day)
+        goal = SETTINGS["goal_minutes"]
+        alarm = None
+        if sch and sch["alarm_enabled"]:
+            latest = _at(day, sch["wake_latest"])
+            met = minutes >= planned_minutes(sch)
+            alarm = {
+                "fired_at": iso(latest - timedelta(minutes=rng.randint(8, 25)) if met else latest),
+                "reason": "goal_met" if met else "deadline",
+                "accumulated_sleep_minutes": minutes if met else minutes - 2,
+            }
         sid = f"s{day.strftime('%m%d')}"
-        sessions[sid] = _build_session(sid, bed_local, minutes, 420, False, rng, alarm)
+        sessions[sid] = _build_session(sid, bed_local, minutes, goal, False, rng, alarm)
         if minutes == 348:  # 이날은 낮잠이 하나 더 있다
             nap_start = datetime.combine(day, datetime.min.time(), KST) + timedelta(hours=14, minutes=10)
             nid = sid + "n"
-            sessions[nid] = _build_session(nid, nap_start, 42, 420, True, rng, None)
+            sessions[nid] = _build_session(nid, nap_start, 42, goal, True, rng, None)
     return sessions
 
 
 SESSIONS = _make_history()
+_HISTORY_DAY = datetime.now(KST).date()
+
+
+def _sessions() -> dict[str, dict]:
+    """예시 기록은 늘 '어제까지 7일'이 되도록, 날짜가 바뀌면 오늘 기준으로 다시 만든다.
+    서버를 며칠 켜 두면 예시 기록이 기간 밖으로 밀려 기록 화면이 비던 문제를 막는다."""
+    global SESSIONS, _HISTORY_DAY
+    today = datetime.now(KST).date()
+    if today != _HISTORY_DAY:
+        SESSIONS = _make_history()
+        _HISTORY_DAY = today
+    return SESSIONS
 
 
 def _summary(s: dict) -> dict:
@@ -279,9 +339,10 @@ def _days(n: int) -> list[dict]:
     today = datetime.now(KST).date()
     out = []
     for i in range(n, 0, -1):
-        d = (today - timedelta(days=i)).isoformat()
+        day = today - timedelta(days=i)
+        d = day.isoformat()
         day_sessions = sorted(
-            (s for s in SESSIONS.values() if s["date"] == d), key=lambda s: s["bed_in_at"])
+            (s for s in _sessions().values() if s["date"] == d), key=lambda s: s["bed_in_at"])
         out.append({
             "date": d,
             # 기록 없는 날은 0이 아니라 null
@@ -361,16 +422,29 @@ def unpair(token: str = Depends(auth)):
 
 
 def _next_alarm() -> Optional[dict]:
-    if not SETTINGS["alarm_enabled"]:
-        return None
+    """알람이 켜진 일정 중 최종 기상 시각이 아직 오지 않은 가장 가까운 날"""
     n = datetime.now(KST)
-    eh, em = map(int, SETTINGS["wake_earliest"].split(":"))
-    lh, lm = map(int, SETTINGS["wake_latest"].split(":"))
-    latest = n.replace(hour=lh, minute=lm, second=0, microsecond=0)
-    if latest <= n:
-        latest += timedelta(days=1)
-    earliest = latest.replace(hour=eh, minute=em)
-    return {"earliest": iso(earliest), "latest": iso(latest), "status": "pending"}
+    for i in range(8):
+        d = n.date() + timedelta(days=i)
+        sch = schedule_for(d)
+        if sch and sch["alarm_enabled"] and _at(d, sch["wake_latest"]) > n:
+            return {"earliest": iso(_at(d, sch["wake_earliest"])),
+                    "latest": iso(_at(d, sch["wake_latest"])), "status": "pending"}
+    return None
+
+
+def _tonight() -> Optional[dict]:
+    """지금 자는(또는 잘) 밤의 일정. 세션 중이면 누운 시각으로 일어나는 날을 정한다"""
+    d = wake_day(LIVE["bed_in_at"] if LIVE["session_active"] else now())
+    sch = schedule_for(d)
+    if not sch:
+        return None
+    bed = _at(d, sch["wake_earliest"]) - timedelta(minutes=planned_minutes(sch))
+    return {"date": d.isoformat(), "schedule_id": sch["id"], "bed_time": iso(bed),
+            "planned_minutes": planned_minutes(sch),
+            "wake_earliest": iso(_at(d, sch["wake_earliest"])),
+            "wake_latest": iso(_at(d, sch["wake_latest"])),
+            "alarm_enabled": sch["alarm_enabled"]}
 
 
 @app.get("/status")
@@ -380,6 +454,7 @@ def status(_: str = Depends(auth)):
     prob = {"ASLEEP": 0.84, "IN_BED_AWAKE": 0.18, "AWAY": None, "SENSOR_ERROR": None}[st]
     move = {"ASLEEP": 0.08, "IN_BED_AWAKE": 0.55, "AWAY": 0.0, "SENSOR_ERROR": None}[st]
     sensor_ok = st != "SENSOR_ERROR"
+    tonight = _tonight()
     return {
         "state": st,
         "sleep_probability": None if prob is None else round(prob + wobble, 2),
@@ -389,8 +464,11 @@ def status(_: str = Depends(auth)):
             "last_received_at": iso(now() if sensor_ok else now() - timedelta(minutes=2)),
         },
         "session_active": LIVE["session_active"],
+        # 진행 중 세션의 침대 진입 시각. 앱 홈의 오늘 밤 띠에 쓴다 (APP_UI_REDESIGN_PLAN 결정 7-6)
+        "bed_in_at": iso(LIVE["bed_in_at"]) if LIVE["session_active"] else None,
         "accumulated_sleep_minutes": accumulated_sleep_minutes() if LIVE["session_active"] else 0,
         "goal_minutes": SETTINGS["goal_minutes"],
+        "tonight": tonight,
         "next_alarm": _next_alarm(),
         "time_synced": LIVE["time_synced"],
         "smartthings_connected": smartthings_connected(),
@@ -401,17 +479,25 @@ def status(_: str = Depends(auth)):
     }
 
 
+class ScheduleBody(BaseModel):
+    id: str
+    days: list[int]
+    bed_time: str
+    wake_earliest: str
+    wake_latest: str
+    alarm_enabled: bool = True
+
+
 class SettingsBody(BaseModel):
+    """보낸 항목만 바꾼다. schedules는 목록을 통째로 바꾼다"""
     goal_minutes: Optional[int] = None
-    alarm_enabled: Optional[bool] = None
-    wake_earliest: Optional[str] = None
-    wake_latest: Optional[str] = None
+    schedules: Optional[list[ScheduleBody]] = None
 
 
 def _valid_hhmm(v: str) -> bool:
     try:
         h, m = v.split(":")
-        return 0 <= int(h) < 24 and 0 <= int(m) < 60
+        return len(m) == 2 and 0 <= int(h) < 24 and 0 <= int(m) < 60
     except Exception:
         return False
 
@@ -423,16 +509,27 @@ def get_settings(_: str = Depends(auth)):
 
 @app.put("/settings")
 def put_settings(body: SettingsBody, _: str = Depends(auth)):
-    new = dict(SETTINGS)
-    for k, v in body.model_dump(exclude_none=True).items():
-        new[k] = v
-    if not 180 <= new["goal_minutes"] <= 720:
-        raise HTTPException(400, "목표 수면시간은 3~12시간 사이여야 합니다")
-    if not (_valid_hhmm(new["wake_earliest"]) and _valid_hhmm(new["wake_latest"])):
-        raise HTTPException(400, "시각 형식은 HH:MM 입니다")
-    if new["wake_earliest"] > new["wake_latest"]:
-        raise HTTPException(400, "가장 이른 기상 시각이 최종 기상 시각보다 늦습니다")
-    SETTINGS.update(new)
+    if body.goal_minutes is not None and not 180 <= body.goal_minutes <= 720:
+        raise HTTPException(400, "수면 목표는 3~12시간 사이여야 합니다")
+    seen: set[int] = set()
+    out = []
+    for x in body.schedules or []:
+        if not x.days or any(d not in range(7) for d in x.days):
+            raise HTTPException(400, "요일은 0(일)~6(토) 중 하나 이상이어야 합니다")
+        if seen & set(x.days):
+            raise HTTPException(400, "한 요일은 일정 하나에만 들어갈 수 있습니다")
+        seen |= set(x.days)
+        if not (_valid_hhmm(x.bed_time) and _valid_hhmm(x.wake_earliest) and _valid_hhmm(x.wake_latest)):
+            raise HTTPException(400, "시각 형식은 HH:MM 입니다")
+        if x.wake_earliest > x.wake_latest:
+            raise HTTPException(400, "가장 이른 기상 시각이 최종 기상 시각보다 늦습니다")
+        if not 180 <= planned_minutes(x.model_dump()) <= 720:
+            raise HTTPException(400, "취침부터 기상까지는 3~12시간 사이여야 합니다")
+        out.append({**x.model_dump(), "days": sorted(set(x.days))})
+    if body.goal_minutes is not None:
+        SETTINGS["goal_minutes"] = body.goal_minutes
+    if body.schedules is not None:
+        SETTINGS["schedules"] = out
     return SETTINGS
 
 
@@ -457,7 +554,7 @@ def end_current(_: str = Depends(auth)):
 
 @app.get("/sessions/{sid}")
 def session_detail(sid: str, _: str = Depends(auth)):
-    s = SESSIONS.get(sid)
+    s = _sessions().get(sid)
     if not s:
         raise HTTPException(404, "세션이 없습니다")
     return s
@@ -468,7 +565,8 @@ def sleep_debt(_: str = Depends(auth)):
     days = _days(7)
     valid = [d for d in days if d["total_sleep_minutes"] is not None]
     shortfalls = [(d["date"], max(0, d["goal_minutes"] - d["total_sleep_minutes"])) for d in valid]
-    debt = sum(m for _, m in shortfalls)
+    # 한 주 합으로 본다 (ADR-0010): 더 잔 날이 모자란 날을 채운다. 0 아래로는 내려가지 않는다
+    debt = max(0, sum(d["goal_minutes"] - d["total_sleep_minutes"] for d in valid))
     period = {"from": days[0]["date"], "to": days[-1]["date"]}
     base = {"period": period, "valid_days": len(valid), "total_days": len(days)}
 
@@ -488,10 +586,14 @@ def sleep_debt(_: str = Depends(auth)):
     if debt <= 30:
         st, evidence, suggestion = "met", [], None
     elif len(streak) >= 3:
+        # 수면 목표 하나를 늘린다. 권하는 취침 시각은 오늘 밤 일정(없으면 첫 일정, 그것도 없으면 07:00 기상) 기준
         add = 30
-        new_goal = SETTINGS["goal_minutes"] + add
-        lh, lm = map(int, SETTINGS["wake_latest"].split(":"))
-        bedtime = (datetime(2000, 1, 2, lh, lm) - timedelta(minutes=new_goal)).strftime("%H:%M")
+        new_goal = min(720, SETTINGS["goal_minutes"] + add)
+        t = _tonight()
+        base_sch = next((x for x in SETTINGS["schedules"] if t and x["id"] == t["schedule_id"]),
+                        SETTINGS["schedules"][0] if SETTINGS["schedules"] else {"wake_earliest": "07:00"})
+        eh, em = map(int, base_sch["wake_earliest"].split(":"))
+        bedtime = (datetime(2000, 1, 2, eh, em) - timedelta(minutes=new_goal)).strftime("%H:%M")
         st, evidence = "persistent", streak
         suggestion = {"add_minutes": add, "new_goal_minutes": new_goal,
                       "recommended_bedtime": bedtime}
@@ -634,7 +736,6 @@ def dev_revoke(_: str = Depends(dev_auth)):
 def dev_status(_: str = Depends(dev_auth)):
     """sleepai status 명령용. /status와 같은 내용에 진행 중 세션 정보를 더한다."""
     out = status("local")
-    out["bed_in_at"] = iso(LIVE["bed_in_at"]) if LIVE["session_active"] else None
     out["latest_seq"] = len(EVENTS)
     return out
 

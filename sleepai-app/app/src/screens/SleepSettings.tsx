@@ -1,124 +1,121 @@
 import { useEffect, useState } from 'react';
-import { ApiError, board, cached, useConn } from '../api';
-import { diffSettings, onPendingResult, queueSettings, usePending, withPending } from '../pendingSettings';
-import { fmtMin } from '../format';
+import { Link } from 'react-router-dom';
+import { board, useConn } from '../api';
+import { dur, GOAL_MAX, GOAL_MIN } from '../dialMath';
+import { Icon } from '../icons';
+import { onPendingResult, usePending, withPending } from '../pendingSettings';
+import { currentSettings, daysLabel, DAY_NAMES, freeDays, goalCheck, plannedAverage, plannedOf, saveSettingsPatch } from '../schedules';
 import type { Settings } from '../types';
-import { Card, Loading, OfflineNote, Screen } from '../ui';
+import { Loading, OfflineNote, Screen, Sheet } from '../ui';
 
+const GOAL_STEP = 15;
+
+
+/**
+ * 수면 일정 (애플 건강 ‘전체 시간 지정’ 방식, ADR-0010).
+ * 맨 위에 수면 목표 하나, 그 아래 요일별 일정(취침·기상·알람). 일정은 목표를 채우는지 보여 준다.
+ * 어느 일정에도 없는 요일은 알람 없이 기록만 한다.
+ */
 export default function SleepSettings() {
   const conn = useConn();
   const pending = usePending();
-  const initial = () => { const c = cached<Settings>('/settings'); return c ? withPending(c) : null; };
-  const [saved, setSaved] = useState<Settings | null>(initial);
-  const [form, setForm] = useState<Settings | null>(initial);
+  const [s, setS] = useState<Settings | null>(currentSettings);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [goalSheet, setGoalSheet] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<{ ok: boolean; text: string } | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
-    board.settings()
-      .then((s) => { const v = withPending(s); setSaved(v); setForm(v); })
-      .catch((e) => setLoadError(e.message));
-    // 대기 중이던 변경이 보드에 반영되면 보드 값으로 맞춘다
-    return onPendingResult((r) => {
-      if (r.kind === 'synced') { setSaved(r.settings); setForm(r.settings); }
-    });
+    board.settings().then((x) => setS(withPending(x))).catch((e) => setLoadError(e.message));
+    return onPendingResult((r) => { if (r.kind === 'synced') setS(r.settings); });
   }, []);
+  // 모아 둔 변경이 생기거나 사라지면 다시 얹는다
+  useEffect(() => { const c = currentSettings(); if (c) setS(c); }, [pending]);
 
-  if (!form || !saved) {
-    return <Screen title="수면 설정" back="/home"><OfflineNote /><Loading error={loadError} /></Screen>;
-  }
+  if (!s) return <Screen title="수면 일정" back="/home"><OfflineNote /><Loading error={loadError} /></Screen>;
 
-  const set = (patch: Partial<Settings>) => { setForm({ ...form, ...patch }); setResult(null); };
-  const dirty = JSON.stringify(form) !== JSON.stringify(saved);
-  const windowInvalid = form.wake_earliest > form.wake_latest;
+  const free = freeDays(s.schedules);
+  const avg = plannedAverage(s.schedules);
 
-  // 보드의 성공 응답을 받은 뒤에만 저장 완료로 표시한다
-  // 연결이 끊겼으면 바뀐 항목을 모아 두고, 다음에 보드와 연결되면 보낸다 (ADR-0008)
-  const keepForLater = () => {
-    queueSettings(diffSettings(saved, form));
-    setSaved(form);
-    setResult({ ok: true, text: '보드와 연결되면 반영할게요. 그 전까지 알람은 이전 설정으로 동작해요.' });
-  };
-
-  const save = async () => {
+  const saveGoal = async () => {
+    if (goalSheet === null) return;
     setBusy(true);
-    setResult(null);
-    try {
-      if (!conn.online) { keepForLater(); return; }
-      const s = await board.saveSettings(form);
-      setSaved(s);
-      setForm(s);
-      setResult({ ok: true, text: '보드에 저장했어요.' });
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 0) keepForLater();
-      else setResult({ ok: false, text: e instanceof Error ? e.message : '저장하지 못했어요' });
-    } finally {
-      setBusy(false);
-    }
+    const r = await saveSettingsPatch({ goal_minutes: goalSheet }, conn.online);
+    setBusy(false);
+    setResult(r);
+    if (r.ok) { setS(r.settings ?? { ...s, goal_minutes: goalSheet }); setGoalSheet(null); }
   };
 
   return (
-    <Screen title="수면 설정" back="/home">
+    <Screen title="수면 일정" back="/home">
       <OfflineNote />
-      <Card label="목표 수면시간">
-        <div className="stepper">
-          <button
-            className="btn round"
-            aria-label="15분 줄이기"
-            disabled={form.goal_minutes <= 180}
-            onClick={() => set({ goal_minutes: form.goal_minutes - 15 })}
-          >−</button>
-          <span className="stepper-value">{fmtMin(form.goal_minutes)}</span>
-          <button
-            className="btn round"
-            aria-label="15분 늘리기"
-            disabled={form.goal_minutes >= 720}
-            onClick={() => set({ goal_minutes: form.goal_minutes + 15 })}
-          >+</button>
+      {pending && (
+        <div className="callout">
+          <Icon name="info" />
+          <span>보드에 아직 반영되지 않은 변경이 있어요. 연결되면 자동으로 반영돼요.</span>
         </div>
-      </Card>
-
-      <Card label="알람">
-        <label className="switch-row">
-          <span>알람 사용</span>
-          <input
-            type="checkbox"
-            role="switch"
-            checked={form.alarm_enabled}
-            onChange={(e) => set({ alarm_enabled: e.target.checked })}
-          />
-        </label>
-      </Card>
-
-      <Card label="기상 허용 구간">
-        <label className="time-row">
-          <span>가장 이른 기상 시각</span>
-          <input type="time" value={form.wake_earliest} disabled={!form.alarm_enabled}
-            onChange={(e) => set({ wake_earliest: e.target.value })} />
-        </label>
-        <label className="time-row">
-          <span>최종 기상 시각</span>
-          <input type="time" value={form.wake_latest} disabled={!form.alarm_enabled}
-            onChange={(e) => set({ wake_latest: e.target.value })} />
-        </label>
-        {windowInvalid && <p className="error">가장 이른 기상 시각이 최종 기상 시각보다 늦어요.</p>}
-        <p className="muted small">
-          이 구간 안에서 목표만큼 자면 알람이 울리고, 못 채워도 최종 기상 시각에는 울려요.
-        </p>
-      </Card>
-
-      <button
-        className="btn primary big"
-        disabled={!dirty || busy || windowInvalid}
-        onClick={save}
-      >
-        {busy ? '저장하는 중…' : conn.online ? '저장' : '연결되면 반영하기'}
-      </button>
-      {pending && !result && (
-        <p className="muted center">보드에 아직 반영되지 않은 변경이 있어요. 연결되면 자동으로 반영돼요.</p>
       )}
-      {result && <p className={result.ok ? 'ok center' : 'error center'}>{result.text}</p>}
+
+      <div className="list">
+        <button className="li" onClick={() => { setGoalSheet(s.goal_minutes); setResult(null); }}>
+          <span>수면 목표</span>
+          <span className="v"><span className="num">{dur(s.goal_minutes)}</span><Icon name="chev" className="chev" /></span>
+        </button>
+      </div>
+      {result && <p className={result.ok ? 'small ok' : 'small error'} role="status" style={{ marginTop: -10 }}>{result.text}</p>}
+      {avg !== null && (
+        <p className="small muted" style={{ marginTop: -10 }}>
+          일정대로 자면 하루 평균 <span className="num">{dur(avg)}</span>, {goalCheck(avg, s.goal_minutes).text}.
+          기록과 코칭은 수면 목표와 비교해요.
+        </p>
+      )}
+
+      {s.schedules.map((x) => {
+        const planned = plannedOf(x);
+        const chk = goalCheck(planned, s.goal_minutes);
+        return (
+          <Link key={x.id} to={`/settings/${x.id}`} className="panel sched" aria-label={`${daysLabel(x.days)} 일정 편집`}>
+            <div className="sched-head">
+              <span className="sched-days">{daysLabel(x.days)}</span>
+              <span className={chk.ok ? 'small muted' : 'small warn'}>{dur(planned)}{chk.ok ? '' : `, ${chk.text}`}</span>
+              <Icon name="chev" className="chev" />
+            </div>
+            <div className="sched-times">
+              <div>
+                <span className="k"><Icon name="bed" />취침</span>
+                <span className="num">{x.bed_time}</span>
+              </div>
+              <div className={x.alarm_enabled ? undefined : 'off'}>
+                <span className="k"><Icon name="bell" />{x.alarm_enabled ? '기상' : '기상, 알람 없음'}</span>
+                <span className="num">{x.wake_earliest}<small>–{x.wake_latest}</small></span>
+              </div>
+            </div>
+          </Link>
+        );
+      })}
+
+      {free.length > 0 && <Link to="/settings/new" className="btn">일정 추가</Link>}
+      <p className="small muted">
+        {free.length > 0 && <>일정이 없는 요일({free.map((d) => DAY_NAMES[d]).join('·')})은 알람 없이 수면만 기록해요. </>}
+        요일은 일어나는 날 기준이에요. 토요일 일정은 금요일 밤에 자고 토요일 아침에 일어나는 일정이에요.
+      </p>
+
+      {goalSheet !== null && (
+        <Sheet title="수면 목표" onClose={() => setGoalSheet(null)}>
+          <p>하루에 자고 싶은 시간이에요. 기록과 코칭은 이 목표와 비교하고, 일정은 목표를 채우는지 알려 줘요.</p>
+          <div className="stepper">
+            <button className="round" aria-label="15분 줄이기" disabled={goalSheet <= GOAL_MIN}
+              onClick={() => setGoalSheet(Math.max(GOAL_MIN, goalSheet - GOAL_STEP))}>−</button>
+            <span className="num" aria-live="polite">{dur(goalSheet)}</span>
+            <button className="round" aria-label="15분 늘리기" disabled={goalSheet >= GOAL_MAX}
+              onClick={() => setGoalSheet(Math.min(GOAL_MAX, goalSheet + GOAL_STEP))}>+</button>
+          </div>
+          <button className="btn primary" disabled={busy || goalSheet === s.goal_minutes} onClick={saveGoal}>
+            {busy ? '저장하는 중…' : conn.online ? '저장' : '연결되면 반영하기'}
+          </button>
+          <button className="btn quiet" onClick={() => setGoalSheet(null)}>닫기</button>
+        </Sheet>
+      )}
     </Screen>
   );
 }

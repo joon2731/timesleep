@@ -50,7 +50,8 @@ def show_status():
     s = call("GET", "/dev/status")
     print(f"상태          {s['state']} ({LABEL.get(s['state'], '?')})")
     if s["session_active"]:
-        print(f"세션          진행 중, 누적 수면 {s['accumulated_sleep_minutes']}분 / 목표 {s['goal_minutes']}분")
+        print(f"세션          진행 중, 누적 수면 {s['accumulated_sleep_minutes']}분 / "
+              + (f"목표 {s['goal_minutes']}분" if s['goal_minutes'] is not None else "일정 없는 날 (목표 없음)"))
     else:
         print("세션          없음")
     print(f"SmartThings   {'연결됨' if s['smartthings_connected'] else '연결 안 됨'}")

@@ -34,3 +34,10 @@ export const STATE_TEXT: Record<BoardState, string> = {
   ASLEEP: '수면 추정 중',
   SENSOR_ERROR: '센서 연결 확인',
 };
+
+/** 받침 유무에 맞는 조사: withJosa('침실 보드', '와', '과') → '침실 보드와' */
+export function withJosa(word: string, noFinal: string, final: string): string {
+  const c = word.charCodeAt(word.length - 1);
+  const hasFinal = c >= 0xac00 && c <= 0xd7a3 ? (c - 0xac00) % 28 !== 0 : /[0-9LMNR]$/i.test(word);
+  return word + (hasFinal ? final : noFinal);
+}

@@ -2,8 +2,10 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { board, store } from '../api';
 import { remember } from '../discovery';
+import { withJosa } from '../format';
+import { Icon } from '../icons';
 import type { BoardInfo } from '../types';
-import { Card, Row, Screen } from '../ui';
+import { Row, Screen } from '../ui';
 
 export default function Pairing() {
   const nav = useNavigate();
@@ -35,23 +37,25 @@ export default function Pairing() {
 
   return (
     <Screen title="페어링" back="/search">
-      <p className="lead">이 보드와 연결할까요?</p>
-      <Card label="연결할 보드">
+      <section className="board-card">
+        <span className="devicon"><Icon name="device" /></span>
         {info ? (
           <>
-            <Row k="기기 ID" v={info.device_id} />
-            <Row k="이름" v={info.name} />
+            <p className="name">{withJosa(info.name, '와', '과')} 연결할까요?</p>
+            <p className="id">{info.device_id}</p>
             <Row k="주소" v={store.addr?.replace(/^https?:\/\//, '')} />
             <Row k="API 버전" v={info.api_version} />
           </>
         ) : (
-          <p className="muted">{error ?? '보드 정보를 불러오는 중…'}</p>
+          <p className="name muted" style={{ paddingBottom: 14 }}>{error ?? '보드 정보를 불러오는 중…'}</p>
         )}
-      </Card>
-      {info && error && <p className="error">{error}</p>}
-      <button className="btn primary big" disabled={!info || busy} onClick={pair}>
-        {busy ? '연결 중…' : '연결하기'}
-      </button>
+      </section>
+      <div className="dock">
+        <button className="btn primary" disabled={!info || busy} onClick={pair}>
+          {busy ? '연결하는 중…' : '연결하기'}
+        </button>
+        {info && error && <p className="hint error">{error}</p>}
+      </div>
     </Screen>
   );
 }

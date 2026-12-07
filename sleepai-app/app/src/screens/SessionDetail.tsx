@@ -3,14 +3,17 @@ import { useParams } from 'react-router-dom';
 import { board, cached } from '../api';
 import { dateLabel, fmtMin, hm } from '../format';
 import type { EpochLabel, SessionDetail as Detail } from '../types';
-import { Card, Loading, OfflineNote, Row, Screen } from '../ui';
+import { Loading, OfflineNote, Screen } from '../ui';
 
 const LEGEND: { label: EpochLabel; text: string }[] = [
   { label: 'sleep', text: '수면' },
-  { label: 'wake', text: '기상' },
+  { label: 'wake', text: '깸' },
   { label: 'away', text: '부재' },
   { label: 'none', text: '판정 없음' },
 ];
+
+/** "6:10" 형식 (요약 칸이 좁아서) */
+const clock = (m: number) => `${Math.floor(m / 60)}:${String(Math.round(m % 60)).padStart(2, '0')}`;
 
 export default function SessionDetail() {
   const { id } = useParams();
@@ -29,48 +32,63 @@ export default function SessionDetail() {
   }
 
   return (
-    <Screen title={`${dateLabel(s.date)} ${s.nap ? '낮잠' : '수면'}`} back="/history">
+    <Screen title={`${dateLabel(s.date)} ${s.nap ? '낮잠' : '밤잠'}`} back="/history">
       <OfflineNote />
-      <Card>
-        <Row k="침대 진입" v={hm(s.bed_in_at)} />
-        <Row k="입면 추정" v={hm(s.sleep_onset_at)} />
-        <Row k="기상" v={hm(s.wake_at)} />
-      </Card>
+      <div className="seq">
+        <div><span className="num">{hm(s.bed_in_at)}</span><span className="k">침대 진입</span></div>
+        <div><span className="num">{hm(s.sleep_onset_at)}</span><span className="k">입면 추정</span></div>
+        <div><span className="num">{hm(s.wake_at)}</span><span className="k">기상</span></div>
+      </div>
 
-      <Card label="밤사이 상태 (30초 판정)">
-        <Timeline s={s} />
+      <section className="sec">
+        <h3>밤사이 상태 (30초 판정)</h3>
+        <Band s={s} />
         <div className="legend">
           {LEGEND.map((l) => (
             <span key={l.label}><i className={`sw ${l.label}`} aria-hidden />{l.text}</span>
           ))}
         </div>
-      </Card>
+      </section>
 
-      <Card label="수면 요약">
-        <div className="strong">수면 {fmtMin(s.sleep_minutes)} / 목표 {fmtMin(s.goal_minutes)}</div>
-        <div>중간 각성 {s.mid_wake_count}회 · {fmtMin(s.mid_wake_minutes)}</div>
-        <div>판정 없음 {Math.round(s.none_ratio * 100)}% ({fmtMin(s.none_minutes)})</div>
-        <p className="muted small">기상·부재·판정 없는 시간은 수면 시간에서 빠져요.</p>
-      </Card>
+      <div className="stats">
+        <div className="stat">
+          <div className="k">수면</div>
+          <span className="num">{clock(s.sleep_minutes)}</span>
+          <span className="s">목표 {clock(s.goal_minutes)}</span>
+        </div>
+        <div className="stat">
+          <div className="k">중간 각성</div>
+          <span className="num">{s.mid_wake_count}회</span>
+          <span className="s">{fmtMin(s.mid_wake_minutes)}</span>
+        </div>
+        <div className="stat">
+          <div className="k">판정 없음</div>
+          <span className="num">{Math.round(s.none_ratio * 100)}%</span>
+          <span className="s">{fmtMin(s.none_minutes)}</span>
+        </div>
+      </div>
 
-      <Card label="알람 결과">
-        {s.alarm ? (
-          <>
-            <div className="strong">
-              {hm(s.alarm.fired_at)} 울림 · {s.alarm.reason === 'goal_met' ? '목표 충족' : '최종 기상 시각'}
-            </div>
-            <div className="muted">당시 누적 수면 {fmtMin(s.alarm.accumulated_sleep_minutes)}</div>
-          </>
-        ) : (
-          <div className="muted">이 세션에는 알람이 없었어요.</div>
-        )}
-      </Card>
+      <section className="sec">
+        <h3>알람</h3>
+        <p className="note">
+          {s.alarm ? (
+            <>
+              <span className="num">{hm(s.alarm.fired_at)}</span>에 울렸어요.{' '}
+              {s.alarm.reason === 'goal_met'
+                ? '목표 수면시간을 채워서 깨웠고, '
+                : '최종 기상 시각이라 목표 전에 깨웠고, '}
+              그때까지 <span className="num">{fmtMin(s.alarm.accumulated_sleep_minutes)}</span> 잤어요.
+            </>
+          ) : '이 수면에는 알람이 없었어요.'}
+        </p>
+      </section>
+      <p className="small muted">깬 시간, 부재, 판정 없는 시간은 수면 시간에서 빠져요.</p>
     </Screen>
   );
 }
 
-/** 30초 판정을 이어진 구간으로 묶어 띠로 그린다 */
-function Timeline({ s }: { s: Detail }) {
+/** 30초 판정을 이어진 구간으로 묶어 띠로 그린다. 잠든 구간은 아래, 깬 구간은 위 */
+function Band({ s }: { s: Detail }) {
   const start = Date.parse(s.bed_in_at);
   const end = Date.parse(s.end_at);
   const span = end - start || 1;
@@ -81,18 +99,19 @@ function Timeline({ s }: { s: Detail }) {
     if (last && last.label === e.label) last.to = t + 30000;
     else segs.push({ label: e.label, from: t, to: t + 30000 });
   }
-  const mid = start + span / 2;
+  const pct = (t: number) => `${((t - start) / span) * 100}%`;
   return (
     <>
-      <svg viewBox="0 0 1000 60" preserveAspectRatio="none" className="timeline" role="img"
-        aria-label="밤사이 상태 타임라인">
+      <div className="band" role="img" aria-label={`밤사이 상태: ${hm(start)}부터 ${hm(end)}까지`}>
         {segs.map((g) => (
-          <rect key={g.from} className={`seg ${g.label}`} y="0" height="60"
-            x={((g.from - start) / span) * 1000} width={((g.to - g.from) / span) * 1000} />
+          <span key={g.from} className={`seg ${g.label}`}
+            style={{ left: pct(g.from), width: `${((g.to - g.from) / span) * 100}%` }} />
         ))}
-      </svg>
-      <div className="timeline-axis">
-        <span>{hm(start)}</span><span>{hm(mid)}</span><span>{hm(end)}</span>
+      </div>
+      <div className="band-ax">
+        <span className="num">{hm(start)}</span>
+        <span className="num">{hm(start + span / 2)}</span>
+        <span className="num">{hm(end)}</span>
       </div>
     </>
   );

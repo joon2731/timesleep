@@ -1,0 +1,1197 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>sleep ai · UI 시안 v1.15</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300..600,100&family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" rel="stylesheet" />
+<style>
+/* ── 토큰 ───────────────────────────────────────── */
+.night {
+  --bg: #121820; --surface: #1A222D; --raise: #232D3A; --ink: #ECE6D9; --muted: #8B94A2;
+  --line: #2A3441; --sleep: #7C9BE6; --sleep-soft: rgba(124,155,230,.26);
+  --dawn: #E9B66A; --dawn-soft: rgba(233,182,106,.2); --ok: #7CC9A0; --err: #F08C7E;
+  --btn: #7C9BE6; --btn-ink: #121820;
+  --glass: rgba(34, 44, 60, .52); --glass-hi: rgba(255,255,255,.10); --glass-line: rgba(255,255,255,.07);
+  --glow1: rgba(124,155,230,.17); --glow2: rgba(233,182,106,.08); --scrim: rgba(4,7,12,.38);
+  --g-deep: #333F84; --g-night: #4654A4; --g-violet: #857AC8; --g-rose: #D08BA1; --g-peach: #E79F83; --g-sun: #E5BC5D;
+}
+.day {
+  --bg: #EDF0F3; --surface: #FFFFFF; --raise: #F4F6F8; --ink: #18202B; --muted: #5E6878;
+  --line: #DCE1E7; --sleep: #3D5DB5; --sleep-soft: rgba(61,93,181,.16);
+  --dawn: #B4760F; --dawn-soft: rgba(214,152,40,.2); --ok: #23794E; --err: #B83A2C;
+  --btn: #3D5DB5; --btn-ink: #FFFFFF;
+  --glass: rgba(255,255,255,.58); --glass-hi: rgba(255,255,255,.95); --glass-line: rgba(20,32,52,.08);
+  --glow1: rgba(61,93,181,.12); --glow2: rgba(214,152,40,.10); --scrim: rgba(20,28,40,.22);
+  --g-deep: #2B3882; --g-night: #384D98; --g-violet: #7468BB; --g-rose: #BE748C; --g-peach: #D38669; --g-sun: #C59420;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; font-family: 'IBM Plex Sans KR', 'Pretendard', 'Apple SD Gothic Neo', sans-serif;
+  font-size: 15px; line-height: 1.55; word-break: keep-all; background: #D9DEE4; color: #18202B;
+  transition: background .3s;
+}
+body.dark { background: #0A0E13; color: #D9DDE3; }
+.num { font-family: 'Fraunces', 'IBM Plex Sans KR', serif; font-variation-settings: 'SOFT' 100;
+  font-feature-settings: 'lnum', 'tnum'; font-weight: 400; letter-spacing: -0.01em; }
+
+/* ── 시안 페이지 ─────────────────────────────────── */
+.page-head { max-width: 1180px; margin: 0 auto; padding: 40px 28px 8px; display: flex;
+  justify-content: space-between; align-items: flex-end; gap: 24px; flex-wrap: wrap; }
+.page-head h1 { margin: 0; font-size: 26px; font-weight: 600; }
+.page-head p { margin: 6px 0 0; max-width: 62ch; opacity: .75; }
+.toggle { display: inline-flex; border-radius: 999px; padding: 3px; background: rgba(127,127,127,.18); }
+.toggle button { border: 0; background: none; font: inherit; color: inherit; padding: 8px 16px;
+  border-radius: 999px; cursor: pointer; }
+.toggle button[aria-pressed='true'] { background: rgba(255,255,255,.85); color: #18202B; font-weight: 600; }
+.grid { max-width: 1180px; margin: 0 auto; padding: 24px 28px 64px; display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(375px, 1fr)); gap: 40px 28px; justify-items: center; }
+figure { margin: 0; width: 375px; }
+figcaption { padding: 14px 4px 0; font-size: 13.5px; opacity: .8; }
+figcaption b { display: block; font-size: 15px; opacity: 1; margin-bottom: 2px; }
+.group-title { grid-column: 1 / -1; justify-self: start; margin: 12px 0 -16px; font-size: 15px;
+  font-weight: 600; opacity: .6; }
+
+/* ── 폰 ──────────────────────────────────────────── */
+.phone { width: 375px; height: 780px; border-radius: 34px; overflow: hidden; position: relative;
+  background: radial-gradient(110% 55% at 0% 0%, var(--glow1), transparent 62%),
+    radial-gradient(90% 45% at 100% 100%, var(--glow2), transparent 60%), var(--bg); color: var(--ink); box-shadow: 0 0 0 1px rgba(0,0,0,.08), 0 24px 48px -24px rgba(10,20,40,.45); }
+.scr { height: 100%; overflow-y: auto; display: flex; flex-direction: column; padding-bottom: 24px; scrollbar-width: none; }
+.scr.tabs { padding-bottom: 112px; }
+.sb { display: flex; justify-content: space-between; padding: 14px 26px 4px; font-size: 13px; font-weight: 600; flex: none; }
+.sb .num { font-weight: 500; }
+.top { display: flex; align-items: center; gap: 6px; padding: 8px 20px 4px; min-height: 52px; flex: none; }
+.top h1 { margin: 0; font-size: 19px; font-weight: 600; }
+.back { width: 36px; height: 36px; margin-left: -8px; border-radius: 50%; display: grid; place-items: center; }
+.back svg { width: 22px; height: 22px; }
+.body { padding: 4px 20px 0; display: flex; flex-direction: column; gap: 22px; flex: 1; }
+.sec h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 500; color: var(--muted); }
+p { margin: 0; }
+.muted { color: var(--muted); }
+.small { font-size: 13px; }
+.foot { font-size: 12.5px; color: var(--muted); text-align: center; padding-top: 4px; }
+
+/* 묶음 목록: 카드 대신 한 장의 면 위에 행을 쌓는다 */
+.list { background: var(--surface); border-radius: 16px; overflow: hidden; }
+.li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 16px; min-height: 50px; }
+.li + .li { border-top: 1px solid var(--line); }
+.li .k { color: var(--muted); }
+.li .v { text-align: right; }
+.li .chev { color: var(--muted); margin-left: 4px; }
+.li.link .v { color: var(--ink); }
+.li.danger { color: var(--err); justify-content: center; font-weight: 500; }
+.pip { width: 8px; height: 8px; border-radius: 50%; display: inline-block; background: var(--muted); }
+.pip.ok { background: var(--ok); }
+.pip.sleep { background: var(--sleep); }
+
+.btn { display: flex; align-items: center; justify-content: center; min-height: 52px; border-radius: 14px;
+  font-weight: 600; background: var(--raise); color: var(--ink); border: 0; font: inherit; font-weight: 600; width: 100%; }
+.btn.primary { background: var(--btn); color: var(--btn-ink); }
+.btn.ghost { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.btn.off { opacity: .4; }
+.btns { display: flex; gap: 8px; }
+.dock { position: sticky; bottom: 0; margin-top: auto; padding: 16px 0 0;
+  background: linear-gradient(transparent, var(--bg) 30%); }
+
+/* 탭바 */
+/* 글래스: 콘텐츠 위에 떠 있는 탭바와 시트에만 쓴다 */
+.glass { background: var(--glass); -webkit-backdrop-filter: blur(22px) saturate(170%); backdrop-filter: blur(22px) saturate(170%);
+  box-shadow: inset 0 1px 0 var(--glass-hi), 0 0 0 1px var(--glass-line), 0 18px 40px -18px rgba(0,0,0,.55); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .glass { background: var(--surface); } }
+@media (prefers-reduced-transparency: reduce) { .glass { background: var(--surface); backdrop-filter: none; -webkit-backdrop-filter: none; } }
+.tabbar { position: absolute; left: 14px; right: 14px; bottom: 18px; display: flex; padding: 6px; border-radius: 30px; }
+.tab { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 1px; font-size: 11px; color: var(--muted); padding: 6px 0 5px; border-radius: 24px; }
+.tab svg { width: 24px; height: 24px; }
+.tab.on { color: var(--ink); font-weight: 600; background: color-mix(in srgb, var(--sleep) 18%, transparent); }
+.tab.on svg { color: var(--sleep); }
+svg.i { fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ── 홈: 오늘 밤 띠 ─────────────────────────────── */
+.conn { display: inline-flex; align-items: center; gap: 7px; font-size: 13px; color: var(--muted); }
+.now-state { font-size: 30px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin: 2px 0 6px; }
+.now-state.asleep { color: var(--sleep); }
+.facts { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13.5px; color: var(--muted); }
+.facts b { color: var(--ink); font-weight: 500; }
+.tonight { background: var(--surface); border-radius: 20px; padding: 18px 16px 16px; }
+.acc { display: flex; align-items: baseline; gap: 8px; }
+.acc .num { font-size: 40px; line-height: 1; }
+.acc .num small { font-family: 'IBM Plex Sans KR'; font-size: 16px; margin: 0 4px 0 2px; color: var(--muted); }
+.acc .of { color: var(--muted); font-size: 14px; }
+.strip { position: relative; height: 44px; margin: 22px 0 6px; border-radius: 10px; background: var(--raise); }
+.strip .seg { position: absolute; top: 0; bottom: 0; }
+.seg.sleep { background: var(--sleep); }
+.seg.wake { background: var(--sleep-soft); }
+.seg.none { background: repeating-linear-gradient(135deg, var(--dawn) 0 3px, transparent 3px 6px); opacity: .7; }
+.seg.proj { top: 14px !important; bottom: 14px !important; border-top: 2px dashed var(--sleep); border-bottom: 2px dashed var(--sleep); opacity: .45; }
+.strip .window { position: absolute; top: -6px; bottom: -6px; border-radius: 8px; background: var(--dawn-soft);
+  box-shadow: inset 0 0 0 1.5px var(--dawn); }
+.strip .nowline { position: absolute; top: -8px; bottom: -8px; width: 2px; background: var(--ink); border-radius: 2px; }
+.strip .goal { position: absolute; top: 50%; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%;
+  background: var(--dawn); box-shadow: 0 0 0 3px var(--surface); }
+.strip-ax { position: relative; height: 34px; font-size: 12px; color: var(--muted); }
+.strip-ax span { position: absolute; top: 4px; white-space: nowrap; line-height: 1.3; }
+.strip-ax span b { display: block; color: var(--ink); font-weight: 500; }
+.forecast { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 14px; }
+.forecast b { color: var(--dawn); font-weight: 600; }
+
+/* ── 설정 ──────────────────────────────────────── */
+.stepper { background: var(--surface); border-radius: 20px; padding: 22px 16px; display: flex; align-items: center; justify-content: space-between; }
+.round { width: 48px; height: 48px; border-radius: 50%; background: var(--raise); display: grid; place-items: center; font-size: 22px; }
+.stepper .val { text-align: center; }
+.stepper .val .num { font-size: 38px; line-height: 1.1; }
+.stepper .val .num small { font-family: 'IBM Plex Sans KR'; font-size: 15px; color: var(--muted); margin: 0 3px 0 1px; }
+.switch { width: 50px; height: 30px; border-radius: 999px; background: var(--btn); position: relative; flex: none; }
+.switch::after { content: ''; position: absolute; top: 3px; right: 3px; width: 24px; height: 24px; border-radius: 50%; background: #fff; }
+.times { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.time { background: var(--surface); border-radius: 16px; padding: 12px 14px; }
+.time .k { font-size: 13px; color: var(--muted); }
+.time .num { font-size: 30px; line-height: 1.15; display: block; }
+.minibar { position: relative; height: 8px; border-radius: 4px; background: var(--raise); margin: 14px 4px 4px; }
+.minibar i { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: var(--dawn); }
+.minibar-ax { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--muted); padding: 0 4px; }
+
+/* ── 기록 ──────────────────────────────────────── */
+.seg-ctl { display: inline-flex; background: var(--surface); border-radius: 12px; padding: 3px; align-self: flex-start; }
+.seg-ctl span { padding: 7px 18px; border-radius: 9px; color: var(--muted); font-size: 14px; }
+.seg-ctl span.on { background: var(--raise); color: var(--ink); font-weight: 600; }
+.chartbox { background: var(--surface); border-radius: 20px; padding: 16px 12px 8px; }
+.avg { display: flex; align-items: baseline; gap: 8px; padding: 0 4px 6px; }
+.avg .num { font-size: 26px; }
+.chart text { font-family: 'IBM Plex Sans KR'; font-size: 10.5px; fill: var(--muted); }
+.chart .bar { fill: var(--sleep); }
+.chart .nap { fill: var(--sleep); opacity: .4; }
+.chart .goal { stroke: var(--dawn); stroke-dasharray: 3 4; stroke-width: 1.5; }
+.chart .base { stroke: var(--line); }
+.chart .miss { fill: none; stroke: var(--muted); stroke-dasharray: 2 3; }
+.dayrow { display: grid; grid-template-columns: 62px 1fr auto; align-items: center; gap: 8px; padding: 12px 16px; }
+.dayrow + .dayrow { border-top: 1px solid var(--line); }
+.dayrow .d { font-size: 13.5px; color: var(--muted); }
+.dayrow .d b { display: block; color: var(--ink); font-weight: 500; font-size: 15px; }
+.dayrow .t .num { font-size: 19px; }
+.dayrow .t a { display: block; font-size: 12.5px; color: var(--sleep); text-decoration: none; }
+.diff { font-size: 12.5px; padding: 3px 9px; border-radius: 999px; background: var(--raise); color: var(--muted); white-space: nowrap; }
+.diff.short { background: var(--dawn-soft); color: var(--dawn); }
+.diff.over { color: var(--ok); }
+
+/* ── 세션 상세 ─────────────────────────────────── */
+.seq { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--surface); border-radius: 20px; padding: 16px 6px; }
+.seq div { text-align: center; position: relative; }
+.seq div + div::before { content: ''; position: absolute; left: -8px; top: 22px; width: 16px; height: 1px; background: var(--line); }
+.seq .num { font-size: 26px; display: block; line-height: 1.2; }
+.seq .k { font-size: 12.5px; color: var(--muted); }
+.band { position: relative; height: 56px; border-radius: 10px; overflow: hidden; background: var(--raise); }
+.band .seg { position: absolute; top: 0; bottom: 0; }
+.band .seg.wake { top: 0; bottom: 60%; background: var(--sleep-soft); }
+.band .seg.sleep { top: 40%; }
+.band-ax { display: flex; justify-content: space-between; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12.5px; color: var(--muted); margin-top: 10px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+.stats { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
+.stat { background: var(--surface); border-radius: 16px; padding: 12px; }
+.stat .k { font-size: 12.5px; color: var(--muted); }
+.stat .num { font-size: 21px; display: block; line-height: 1.25; }
+.stat .s { font-size: 12px; color: var(--muted); }
+.note { background: var(--surface); border-radius: 16px; padding: 14px 16px; font-size: 14.5px; }
+
+/* ── 코칭 ──────────────────────────────────────── */
+.debt { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.4; }
+.debt .num { font-size: 44px; font-weight: 400; display: block; line-height: 1.1; color: var(--dawn); }
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 6px; background: var(--surface); border-radius: 20px; padding: 16px 12px 12px; }
+.wk { display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.wk .col { width: 100%; height: 70px; border-radius: 8px; background: var(--raise); position: relative; overflow: hidden; }
+.wk .col i { position: absolute; left: 0; right: 0; top: 0; background: var(--dawn); opacity: .85; }
+.wk .col.met { background: color-mix(in srgb, var(--ok) 18%, var(--raise)); }
+.wk .col.miss { background: none; box-shadow: inset 0 0 0 1px var(--line); }
+.wk .col em { position: absolute; inset: 0; display: grid; place-items: center; font-style: normal; font-size: 11px; color: var(--muted); }
+.wk b { color: var(--ink); font-weight: 500; font-size: 12px; }
+.suggest { background: var(--surface); border-radius: 20px; padding: 18px 16px 16px; box-shadow: inset 0 0 0 1.5px var(--sleep-soft); }
+.suggest h4 { margin: 0 0 10px; font-size: 17px; font-weight: 600; }
+.change { display: flex; align-items: center; gap: 12px; margin-bottom: 6px; }
+.change .num { font-size: 26px; }
+.change .from { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
+.change svg { width: 20px; height: 20px; color: var(--muted); }
+.how { font-size: 14px; color: var(--sleep); }
+
+/* ── 보정 ──────────────────────────────────────── */
+.diagram { background: var(--surface); border-radius: 20px; padding: 10px; }
+.diagram svg { width: 100%; display: block; }
+.diagram text { font-family: 'Fraunces', serif; font-size: 13px; fill: var(--ink); }
+.diagram .lbl { font-family: 'IBM Plex Sans KR'; font-size: 11px; fill: var(--muted); }
+.mini-step { display: flex; align-items: center; gap: 10px; }
+.mini-step .round { width: 34px; height: 34px; font-size: 17px; }
+.mini-step .num { font-size: 19px; min-width: 46px; text-align: center; }
+.progress { background: var(--surface); border-radius: 20px; padding: 18px 16px; }
+.dots { display: flex; gap: 6px; margin-bottom: 12px; }
+.dots i { flex: 1; height: 4px; border-radius: 2px; background: var(--raise); }
+.dots i.done { background: var(--sleep); }
+.dots i.cur { background: linear-gradient(90deg, var(--sleep) 60%, var(--raise) 60%); }
+.progress .step { font-size: 13px; color: var(--muted); }
+.progress .guide { font-size: 19px; font-weight: 600; letter-spacing: -0.01em; margin: 4px 0 8px; line-height: 1.4; }
+.ring { width: 64px; height: 64px; flex: none; }
+
+/* ── 기기 ──────────────────────────────────────── */
+.devhead { display: flex; align-items: center; gap: 14px; }
+.devicon { width: 56px; height: 56px; border-radius: 16px; background: var(--surface); display: grid; place-items: center; color: var(--sleep); }
+.devicon svg { width: 30px; height: 30px; }
+.devhead .name { font-size: 20px; font-weight: 600; }
+.devtest { border-radius: 16px; padding: 14px 16px; box-shadow: inset 0 0 0 1.5px var(--line); border: 0; background-image: repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in srgb, var(--line) 35%, transparent) 10px 11px); }
+.devtest summary { font-weight: 600; font-size: 14px; list-style: none; display: flex; justify-content: space-between; }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.chip { padding: 6px 12px; border-radius: 999px; background: var(--surface); font-size: 13px; }
+.chip.on { background: var(--sleep); color: var(--btn-ink); }
+.tl { font-size: 12.5px; color: var(--muted); margin-top: 12px; }
+
+/* ── 시작/찾기/페어링 ──────────────────────────── */
+.hero-h { font-size: 28px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.35; margin: 18px 0 0; }
+.hero-mark { width: 64px; height: 64px; color: var(--sleep); margin-top: 18px; }
+.facts-list .li { align-items: flex-start; justify-content: flex-start; gap: 14px; }
+.facts-list .li svg { width: 22px; height: 22px; flex: none; color: var(--sleep); margin-top: 1px; }
+.facts-list .li b { display: block; font-weight: 600; }
+.facts-list .li span span { font-size: 13.5px; color: var(--muted); }
+.agree { display: flex; align-items: center; gap: 10px; padding: 4px 2px 12px; }
+.box { width: 22px; height: 22px; border-radius: 6px; background: var(--btn); display: grid; place-items: center; color: var(--btn-ink); flex: none; }
+.box svg { width: 14px; height: 14px; }
+.radar { position: relative; height: 200px; display: grid; place-items: center; }
+.radar .core { width: 64px; height: 64px; border-radius: 50%; background: var(--surface); display: grid; place-items: center; color: var(--sleep); z-index: 1; }
+.radar .core svg { width: 30px; height: 30px; }
+.radar i { position: absolute; width: 64px; height: 64px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--sleep); opacity: 0;
+  animation: ping 3s cubic-bezier(.2,.6,.3,1) infinite; }
+.radar i:nth-child(2) { animation-delay: 1s; }
+.radar i:nth-child(3) { animation-delay: 2s; }
+@keyframes ping { 0% { transform: scale(1); opacity: .7; } 100% { transform: scale(3.2); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .radar i { animation: none; opacity: .25; } .radar i:nth-child(2) { transform: scale(2); } .radar i:nth-child(3) { transform: scale(3); } }
+.found .li b { font-weight: 600; display: block; }
+.found .li small { color: var(--muted); font-size: 13px; }
+.field { display: flex; gap: 8px; }
+.field .input { flex: 1; background: var(--surface); border-radius: 14px; padding: 0 14px; display: flex; align-items: center; color: var(--muted); min-height: 52px; }
+.field .btn { width: auto; padding: 0 20px; }
+.board-card { background: var(--surface); border-radius: 20px; padding: 20px 16px 6px; }
+.board-card .name { font-size: 22px; font-weight: 600; margin: 10px 0 0; }
+.board-card .id { color: var(--muted); font-size: 13.5px; margin-bottom: 8px; }
+.board-card .li { padding: 11px 0; }
+.testnote { font-size: 13px; color: var(--muted); padding: 12px 14px; border-radius: 14px; box-shadow: inset 0 0 0 1px var(--line); }
+
+/* ── 오프라인/대기 ───────────────────────────── */
+.offbar { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px;
+  background: var(--raise); font-size: 13.5px; line-height: 1.45; }
+.offbar svg { width: 18px; height: 18px; flex: none; color: var(--muted); margin-top: 1px; }
+.dock .hint { font-size: 12.5px; color: var(--muted); text-align: center; margin-top: 8px; }
+
+/* ── 코칭 팁 ───────────────────────────────────── */
+.tips .li { display: block; }
+.tips .li b { display: block; font-weight: 600; font-size: 14.5px; }
+.tips .li span { font-size: 13.5px; color: var(--muted); }
+.more { font-size: 14px; color: var(--sleep); padding: 4px 2px; }
+
+/* ── Wi-Fi 설정 ────────────────────────────────── */
+.steps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.steps span { font-size: 11.5px; color: var(--muted); padding-top: 8px; border-top: 3px solid var(--raise); }
+.steps span.done { border-color: var(--sleep); }
+.steps span.cur { border-color: var(--sleep); color: var(--ink); font-weight: 600; }
+.lead2 { font-size: 21px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.4; }
+.code { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; }
+.code span { height: 58px; border-radius: 12px; background: var(--surface); display: grid; place-items: center; font-size: 28px; }
+.code span.cur { box-shadow: inset 0 0 0 2px var(--sleep); }
+.code span.cur::after { content: ''; width: 2px; height: 26px; background: var(--sleep); }
+.wifi .li { gap: 12px; justify-content: flex-start; }
+.wifi .li > span:nth-of-type(1) { flex: 1; }
+.wifi .li b { display: block; font-weight: 600; }
+.wifi .li small { color: var(--muted); font-size: 12.5px; }
+.wifi .li.dis { opacity: .45; }
+.sig { width: 22px; height: 18px; flex: none; color: var(--ink); }
+.sig .off { opacity: .2; }
+
+/* ── 시트 ──────────────────────────────────────── */
+.scrim { position: absolute; inset: 0; background: var(--scrim); }
+.sheet { position: absolute; left: 8px; right: 8px; bottom: 8px; border-radius: 32px; padding: 10px 20px 20px; }
+.grab { width: 38px; height: 5px; border-radius: 3px; background: var(--muted); opacity: .45; margin: 0 auto 18px; }
+.sheet h4 { margin: 0 0 6px; font-size: 20px; font-weight: 600; letter-spacing: -0.015em; }
+.sheet p { color: var(--muted); font-size: 14.5px; }
+.sheet .sum { display: flex; justify-content: space-between; align-items: baseline; margin: 18px 0 18px; padding: 14px 16px;
+  border-radius: 18px; background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.sheet .sum .num { font-size: 26px; }
+.sheet .btn + .btn { margin-top: 8px; }
+.sheet .btn.quiet { background: transparent; color: var(--muted); }
+
+/* ── 기상 구간 다이얼 ─────────────────────────── */
+.dialcard { background: var(--surface); border-radius: 24px; padding: 16px 14px 14px; }
+.dialhead { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 0 4px; }
+.dialhead div:last-child { text-align: right; }
+.dialhead .k { font-size: 12.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
+.dialhead .k svg { width: 14px; height: 14px; color: var(--dawn); }
+.dialhead .num { font-size: 30px; line-height: 1.15; display: block; }
+.dialhead .lastwake { font-size: 12.5px; color: var(--muted); display: inline-flex; align-items: center; gap: 4px; }
+.dialhead .lastwake::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--g-sun); }
+.dialhead .lastwake .num { font-size: 14px; line-height: 1; display: inline; color: var(--ink); }
+.dial { width: 100%; display: block; margin: 6px 0 2px; touch-action: none; user-select: none; }
+.dial .track { fill: none; stroke: var(--raise); stroke-width: 34; }
+.dial .face { fill: var(--bg); }
+.dial .tick { stroke: var(--muted); stroke-width: 1; opacity: .5; }
+.dial .tick.major { stroke-width: 1.6; opacity: .9; }
+.dial .hr { font-family: 'Fraunces', serif; font-size: 13px; fill: var(--muted); text-anchor: middle; dominant-baseline: central; }
+.dial .hr.major { fill: var(--ink); font-size: 14px; }
+.dial .goalarc { fill: none; stroke: var(--sleep); stroke-width: 26; stroke-linecap: round; opacity: .55; }
+.dial .winarc { fill: none; stroke: var(--dawn); stroke-width: 26; stroke-linecap: round; }
+.dial .handle circle { fill: var(--surface); stroke: var(--g-sun); stroke-width: 2; }
+.dial .handle { cursor: grab; }
+.dial .handle:focus { outline: none; }
+.dial .handle:focus-visible circle { stroke-width: 3.5; }
+.dial .handle path { fill: none; stroke: var(--dawn); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.dial .bedmark { fill: var(--sleep); }
+.dial .ctr-k { font-family: 'IBM Plex Sans KR'; font-size: 12px; fill: var(--muted); text-anchor: middle; }
+.dial .ctr-v { font-family: 'Fraunces', serif; font-size: 25px; fill: var(--ink); text-anchor: middle; }
+.dial .gradarc path { fill: none; stroke-width: 26; stroke-linecap: round; }
+.dial .handle.bed circle { stroke: var(--sleep); }
+.dial .handle.bed path { stroke: var(--sleep); stroke-width: 2.4; }
+.dial .goalarc { opacity: .7; }
+.dialwrap { position: relative; }
+.dial .hitarc { fill: none; stroke: transparent; stroke-width: 40; stroke-linecap: round; cursor: zoom-in; }
+.dial .grip { pointer-events: none; }
+.dial .grip line { stroke: var(--bg); stroke-opacity: .28; stroke-width: 2; stroke-linecap: round; }
+.zoomed .dial .grip { display: none; }
+.dial .fine { opacity: 0; transition: opacity .25s; pointer-events: none; }
+.dial .fine line { stroke: var(--muted); vector-effect: non-scaling-stroke; stroke-width: 1; }
+.dial .fine line { opacity: .45; }
+.dial .fine line.f { opacity: .8; }
+.dial .fine line.q { stroke: var(--ink); stroke-width: 1.5; opacity: 1; }
+.dial .fine text { font-family: 'Fraunces', serif; fill: var(--ink); text-anchor: middle; dominant-baseline: central; }
+.dial .ctr, .dial [data-ticks] text { transition: opacity .2s; }
+.dial .handle.late { display: none; }
+.dial .handle.late circle { stroke: var(--dawn); stroke-dasharray: 3 2; }
+.dial .handle.late path { stroke: var(--dawn); stroke-width: 2; }
+.zoomed .dial .fine { opacity: 1; }
+.zoomed .dial .ctr, .zoomed .dial [data-ticks] text { opacity: 0; }
+.zoomed .dial .handle.late, .dial .handle.late.show { display: inline; }
+.zoomed .dial .hitarc { cursor: default; pointer-events: none; }
+.zoomhint, .zoomdone { position: absolute; left: 50%; transform: translateX(-50%); opacity: 0; pointer-events: none; transition: opacity .2s; }
+.zoomhint { top: 0; left: 4px; transform: none; font-size: 12px; color: var(--muted); background: var(--surface); padding: 3px 10px; border-radius: 999px; white-space: nowrap; }
+.zoomdone { top: -4px; left: auto; right: 4px; transform: none; border: 0; font: inherit; font-weight: 600; font-size: 14px; padding: 8px 22px; border-radius: 999px; background: var(--dawn); color: var(--btn-ink); cursor: pointer; }
+.zoomed .zoomhint, .zoomed .zoomdone { opacity: 1; pointer-events: auto; }
+.zoomed .zoomhint { pointer-events: none; }
+.goalrow { display: flex; align-items: center; justify-content: space-between; margin-top: 14px; padding: 12px 4px 0; border-top: 1px solid var(--line); }
+.goalrow .k { display: inline-flex; align-items: center; gap: 8px; }
+.goalrow .k i { width: 10px; height: 10px; border-radius: 3px; background: linear-gradient(90deg, var(--g-deep) 0%, var(--g-night) 55%, var(--g-violet) 80%, var(--g-peach) 100%); }
+.goalrow .ctl { display: flex; align-items: center; gap: 10px; }
+.goalrow .round { width: 34px; height: 34px; font-size: 18px; border: 0; color: var(--ink); cursor: pointer; font-family: inherit; }
+.goalrow .num { font-size: 19px; min-width: 92px; text-align: center; }
+
+/* ── 알람 ──────────────────────────────────────── */
+.alarm { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  padding: 40px 28px; background: radial-gradient(130% 70% at 50% 110%, color-mix(in srgb, var(--dawn) 55%, var(--bg)) 0%, var(--bg) 70%); }
+.alarm > .num { font-size: 92px; line-height: 1; font-weight: 300; }
+.alarm .t { font-size: 24px; font-weight: 600; margin: 18px 0 6px; }
+.alarm .r { color: var(--muted); }
+.alarm .r b { color: var(--ink); font-weight: 500; }
+.alarm .btn { margin-top: 48px; background: var(--ink); color: var(--bg); min-height: 60px; border-radius: 30px; font-size: 17px; }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></symbol>
+    <symbol id="i-hist" viewBox="0 0 24 24"><path d="M5 20V11M10 20V6M15 20v-7M20 20V9"/></symbol>
+    <symbol id="i-coach" viewBox="0 0 24 24"><path d="M12 3v2M12 19v2M4.2 7.5l1.7 1M18.1 15.5l1.7 1M4.2 16.5l1.7-1M18.1 8.5l1.7-1"/><circle cx="12" cy="12" r="4"/></symbol>
+    <symbol id="i-dev" viewBox="0 0 24 24"><rect x="7" y="3" width="10" height="18" rx="3"/><path d="M10 7.5a3 3 0 0 1 4 0M9 5.5a5 5 0 0 1 6 0"/><circle cx="12" cy="16" r="1.2"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M13 6l6 6-6 6"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-bed" viewBox="0 0 24 24"><path d="M3 18V7M3 14h18v4M21 14v-2a3 3 0 0 0-3-3h-7v5"/><circle cx="7" cy="11" r="1.6"/></symbol>
+    <symbol id="i-house" viewBox="0 0 24 24"><path d="M4 11l8-6.5 8 6.5V20H4z"/><path d="M10 20v-5h4v5"/></symbol>
+    <symbol id="i-cloudoff" viewBox="0 0 24 24"><path d="M3 3l18 18M8 7.5A6 6 0 0 1 17.6 10 4 4 0 0 1 20 17M16 18H7a4 4 0 0 1-1.5-7.7"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></symbol>
+    <symbol id="i-bt" viewBox="0 0 24 24"><path d="M7 7l10 10-5 4V3l5 4L7 17"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="13" r="4"/><path d="M12 4v2M4.5 13h2M17.5 13h2M6.6 7.6l1.4 1.4M17.4 7.6L16 9M3 20h18"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol>
+  </defs>
+</svg>
+
+<header class="page-head">
+  <div>
+    <h1>sleep ai 앱 UI 시안 v1.15</h1>
+    <p>컨셉 “새벽까지의 띠”. 밤에 침대에서 보는 앱이라 기본은 어둡고 눈부시지 않게, 핵심인 ‘목표만큼 자면 기상 구간 안에서 깨운다’를 홈의 한 줄 띠로 보여줘요. 숫자는 둥근 세리프(Fraunces), 글은 IBM Plex Sans KR. v1.1은 feat/web-device-discovery 브랜치 기준(Wi-Fi 설정 화면, 오프라인 저장, 코칭 팁 반영). v1.2는 탭바와 시트에만 글래스를 넣고, 배경에 은은한 빛을 깔았어요. v1.4는 수면 설정을 취침·기상 두 손잡이로 맞추는 24시간 다이얼로. v1.6은 노란 구간을 누르면 확대해 5분 단위로 맞추고, 1시간을 넘기면 조금씩 축소.</p>
+  </div>
+  <div class="toggle" role="group" aria-label="테마">
+    <button aria-pressed="true" data-t="mixed">시간대별</button>
+    <button aria-pressed="false" data-t="night">밤 테마</button>
+    <button aria-pressed="false" data-t="day">낮 테마</button>
+  </div>
+</header>
+
+<main class="grid">
+
+<!-- ═════════ 홈 ═════════ -->
+<p class="group-title">매일 쓰는 화면</p>
+<figure>
+<div class="phone night"><div class="scr tabs">
+  <div class="sb"><span class="num">02:14</span><span>●●● ▮</span></div>
+  <div class="top"><span class="conn"><i class="pip ok"></i>침실 보드 연결됨</span></div>
+  <div class="body">
+    <section>
+      <div class="now-state asleep">수면 추정 중</div>
+      <div class="facts"><span>수면 확률 <b class="num">82%</b></span><span>센서 정상</span><span><b class="num">02:14</b> 수신</span></div>
+    </section>
+
+    <section class="tonight" aria-label="오늘 밤">
+      <div class="acc"><span class="num">2<small>시간</small>30<small>분</small></span><span class="of">잤어요, 목표 7시간</span></div>
+      <div class="strip">
+        <span class="seg wake" style="left:1.96%;width:4.31%"></span>
+        <span class="seg sleep" style="left:6.27%;width:15.3%;border-radius:0"></span>
+        <span class="seg wake" style="left:21.57%;width:2.35%"></span>
+        <span class="seg sleep" style="left:23.92%;width:14.1%"></span>
+        <span class="seg proj" style="left:38.6%;width:52.4%"></span>
+        <span class="window" style="left:88.2%;width:11.8%"></span>
+        <span class="nowline" style="left:38%"></span>
+        <span class="goal" style="left:91%"></span>
+      </div>
+      <div class="strip-ax">
+        <span style="left:0"><b class="num">23:10</b>누움</span>
+        <span style="left:38%;transform:translateX(-50%);text-align:center"><b class="num">02:14</b>지금</span>
+        <span style="right:0;text-align:right"><b class="num">06:30–07:30</b>기상 구간</span>
+      </div>
+      <p class="forecast">이대로 자면 <b class="num">06:44</b>쯤 목표를 채우고, 그때 알람이 울려요.</p>
+    </section>
+
+    <div class="list">
+      <div class="li link"><span>다음 알람</span><span class="v"><span class="num">12/9(수) 06:30–07:30</span><svg class="i chev" width="16" height="16"><use href="#i-chev"/></svg></span></div>
+      <div class="li"><span class="k">SmartThings</span><span class="v">연결됨</span></div>
+      <div class="li"><span class="k">보드 시각</span><span class="v">동기 완료</span></div>
+    </div>
+
+    <button class="btn ghost">지금 수면 종료</button>
+    <p class="foot">수면 기록은 비의료 참고 정보이며 진단이 아니에요.</p>
+  </div>
+  <nav class="tabbar glass">
+    <span class="tab on"><svg class="i"><use href="#i-home"/></svg>홈</span>
+    <span class="tab"><svg class="i"><use href="#i-hist"/></svg>기록</span>
+    <span class="tab"><svg class="i"><use href="#i-coach"/></svg>코칭</span>
+    <span class="tab"><svg class="i"><use href="#i-dev"/></svg>기기</span>
+  </nav>
+</div></div>
+<figcaption><b>홈</b>‘현재 상태’ 카드 3개를 하나의 띠로 합쳤어요. 누운 시각부터 기상 구간까지 한 줄에, 지금 위치와 목표 충족 예상 지점(호박색 점)을 표시해요.</figcaption>
+</figure>
+
+<!-- ═════════ 홈 + 시트 ═════════ -->
+<figure>
+<div class="phone night"><div class="scr tabs">
+  <div class="sb"><span class="num">02:14</span><span>●●● ▮</span></div>
+  <div class="top"><span class="conn"><i class="pip ok"></i>침실 보드 연결됨</span></div>
+  <div class="body">
+    <section>
+      <div class="now-state asleep">수면 추정 중</div>
+      <div class="facts"><span>수면 확률 <b class="num">82%</b></span><span>센서 정상</span><span><b class="num">02:14</b> 수신</span></div>
+    </section>
+
+    <section class="tonight" aria-label="오늘 밤">
+      <div class="acc"><span class="num">2<small>시간</small>30<small>분</small></span><span class="of">잤어요, 목표 7시간</span></div>
+      <div class="strip">
+        <span class="seg wake" style="left:1.96%;width:4.31%"></span>
+        <span class="seg sleep" style="left:6.27%;width:15.3%;border-radius:0"></span>
+        <span class="seg wake" style="left:21.57%;width:2.35%"></span>
+        <span class="seg sleep" style="left:23.92%;width:14.1%"></span>
+        <span class="seg proj" style="left:38.6%;width:52.4%"></span>
+        <span class="window" style="left:88.2%;width:11.8%"></span>
+        <span class="nowline" style="left:38%"></span>
+        <span class="goal" style="left:91%"></span>
+      </div>
+      <div class="strip-ax">
+        <span style="left:0"><b class="num">23:10</b>누움</span>
+        <span style="left:38%;transform:translateX(-50%);text-align:center"><b class="num">02:14</b>지금</span>
+        <span style="right:0;text-align:right"><b class="num">06:30–07:30</b>기상 구간</span>
+      </div>
+      <p class="forecast">이대로 자면 <b class="num">06:44</b>쯤 목표를 채우고, 그때 알람이 울려요.</p>
+    </section>
+
+    <div class="list">
+      <div class="li link"><span>다음 알람</span><span class="v"><span class="num">12/9(수) 06:30–07:30</span><svg class="i chev" width="16" height="16"><use href="#i-chev"/></svg></span></div>
+      <div class="li"><span class="k">SmartThings</span><span class="v">연결됨</span></div>
+      <div class="li"><span class="k">보드 시각</span><span class="v">동기 완료</span></div>
+    </div>
+
+    <button class="btn ghost">지금 수면 종료</button>
+    <p class="foot">수면 기록은 비의료 참고 정보이며 진단이 아니에요.</p>
+  </div>
+  <nav class="tabbar glass">
+    <span class="tab on"><svg class="i"><use href="#i-home"/></svg>홈</span>
+    <span class="tab"><svg class="i"><use href="#i-hist"/></svg>기록</span>
+    <span class="tab"><svg class="i"><use href="#i-coach"/></svg>코칭</span>
+    <span class="tab"><svg class="i"><use href="#i-dev"/></svg>기기</span>
+  </nav>
+</div>
+  <div class="scrim"></div>
+  <div class="sheet glass" role="dialog" aria-label="수면 종료">
+    <div class="grab"></div>
+    <h4>지금 수면을 끝낼까요?</h4>
+    <p>여기까지를 이번 수면으로 기록해요. 끝낸 뒤에 다시 누우면 새 수면으로 세요.</p>
+    <div class="sum"><span class="small muted">지금까지 잔 시간</span><span class="num">2시간 30분</span></div>
+    <button class="btn primary">수면 끝내기</button>
+    <button class="btn quiet">계속 자기</button>
+  </div>
+</div>
+<figcaption><b>홈 · 수면 종료 확인 시트</b>시트도 글래스라 뒤의 오늘 밤 띠가 흐릿하게 비쳐요. 지금 앱은 확인 없이 바로 끝내는데, 새벽에 잘못 누르는 걸 막으려고 확인 단계를 넣어 봤어요.</figcaption>
+</figure>
+
+<!-- ═════════ 수면 설정 ═════════ -->
+<figure>
+<div class="phone night"><div class="scr">
+  <div class="sb"><span class="num">22:40</span><span>●●● ▮</span></div>
+  <div class="top"><span class="back"><svg class="i"><use href="#i-back"/></svg></span><h1>수면 설정</h1></div>
+  <div class="body" style="gap:16px">
+    <div class="offbar"><svg class="i"><use href="#i-cloudoff"/></svg><span>보드와 연결이 끊겼어요. <span class="num">21:58</span>에 받은 값을 보여주고 있어요.</span></div>
+    <div class="list"><div class="li"><span>알람 사용</span><span class="switch" role="switch" aria-checked="true"></span></div></div>
+
+    <section class="dialcard" id="dialcard">
+      <div class="dialhead">
+        <div><span class="k"><svg class="i" style="color:var(--sleep)"><use href="#i-home"/></svg>취침</span><span class="num" data-out="bed">23:30</span></div>
+        <div><span class="k"><svg class="i"><use href="#i-bell"/></svg>기상</span><span class="num" data-out="wake">06:30</span><span class="lastwake">최종 <span class="num" data-out="late">07:30</span></span></div>
+      </div>
+      <div class="dialwrap">
+      <span class="zoomhint" data-out="hint">1분 단위로 맞추는 중</span>
+      <svg class="dial" viewBox="0 0 300 300" aria-label="취침·기상 다이얼">
+        <circle class="track" cx="150" cy="150" r="128" vector-effect="non-scaling-stroke"/>
+        <circle class="face" cx="150" cy="150" r="108"/>
+        <g data-ticks></g>
+        <g class="fine" data-fine></g>
+        <g class="gradarc" data-grad="ext"></g>
+        <g class="gradarc" data-grad="goal"></g>
+        <g class="grip" data-grip><line/><line/></g>
+        <path class="hitarc" data-arc="hit" vector-effect="non-scaling-stroke"/>
+        <g class="ctr">
+          <text class="ctr-k" x="150" y="128">목표 수면</text>
+          <text class="ctr-v" x="150" y="162" data-out="dur">7시간</text>
+          <text class="ctr-k" x="150" y="186" data-out="durnote">기상 구간 1시간</text>
+        </g>
+        <g class="handle bed" data-h="bed" tabindex="0" role="slider" aria-label="취침 시각">
+          <circle r="13"/><path transform="scale(.62) translate(-12 -12)" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/>
+        </g>
+        <g class="handle late" data-h="late" tabindex="-1" role="slider" aria-label="최종 기상 시각">
+          <circle r="11"/><path d="M-4 0h8M0-4v8" transform="rotate(45)"/>
+        </g>
+        <g class="handle" data-h="wake" tabindex="0" role="slider" aria-label="기상 시각">
+          <circle r="13"/><path transform="scale(.85)" d="M-5 3V-1a5 5 0 0 1 10 0v4l1.5 2h-13zM-1.5 7h3"/>
+        </g>
+      </svg>
+      <button class="zoomdone">완료</button>
+    </div>
+    </section>
+
+    <div class="dock"><button class="btn primary">연결되면 반영하기</button><p class="hint">그 전까지 알람은 이전 설정으로 동작해요.</p></div>
+  </div>
+</div></div>
+<figcaption><b>수면 설정 · 취침/기상 다이얼 (직접 끌어 보세요)</b>달 손잡이가 취침, 종 손잡이가 기상(5분 단위). 둘 사이가 목표 수면시간. <b style="display:inline">노란 부분이나 종 손잡이를 톡 누르면</b> 그 구간만 확대돼 5분 눈금과 시각이 나와요. 확대 중엔 노란 끝에 손잡이가 하나 더 생겨 “꼭 깨우는 시각”도 직접 끌 수 있어요. 기상 칸 아래 “최종”이 꼭 깨우는 시각, 가운데 아래 줄이 기상 구간 길이(최소 15분)예요. 구간을 1시간 넘게 늘리면 반대쪽 끝을 고정한 채 조금씩 축소돼 끌던 끝이 계속 화면 안에 보여요. 다시 줄여 손을 떼면 구간에 맞게 확대돼요. 1시간 이상이면 확대 없이 전체 다이얼에서 노란 끝 손잡이로 바로 돌리고, 1시간보다 짧을 때만 ‖ 표시를 눌러 확대해요. 끝 손잡이로 1시간 밑까지 줄이고 손을 떼면 저절로 확대돼요. 확대 중 1시간 이상으로 늘리고 손을 떼면 전체 다이얼로 돌아가요.</figcaption>
+</figure>
+
+<!-- ═════════ 기록 ═════════ -->
+<figure>
+<div class="phone day"><div class="scr tabs">
+  <div class="sb"><span class="num">08:12</span><span>●●● ▮</span></div>
+  <div class="top"><h1>기록</h1></div>
+  <div class="body">
+    <div class="seg-ctl"><span class="on">7일</span><span>14일</span></div>
+    <section class="chartbox">
+      <div class="avg"><span class="num">6시간 48분</span><span class="small muted">하루 평균, 기록 있는 6일</span></div>
+      <svg class="chart" viewBox="0 0 330 160" width="100%">
+        <line class="base" x1="6" x2="324" y1="132" y2="132"/>
+        <!-- y(m)=132-(m/600)*116 -->
+        <rect class="bar" x="17" y="52.7" width="24" height="79.3" rx="5"/>
+        <rect class="bar" x="62" y="47" width="24" height="85" rx="5"/>
+        <rect class="miss" x="107.5" y="100" width="23" height="31.5" rx="5"/>
+        <rect class="bar" x="152" y="66.3" width="24" height="65.7" rx="5"/>
+        <rect class="bar" x="197" y="49.2" width="24" height="82.8" rx="5"/>
+        <rect class="nap" x="197" y="41.1" width="24" height="7" rx="3"/>
+        <rect class="bar" x="242" y="62.7" width="24" height="69.3" rx="5"/>
+        <rect class="bar" x="287" y="49" width="24" height="83" rx="5"/>
+        <line class="goal" x1="6" x2="324" y1="50.8" y2="50.8"/>
+        <text x="324" y="44" text-anchor="end">목표 7시간</text>
+        <text x="29" y="150" text-anchor="middle">2</text><text x="74" y="150" text-anchor="middle">3</text>
+        <text x="119" y="150" text-anchor="middle">4</text><text x="164" y="150" text-anchor="middle">5</text>
+        <text x="209" y="150" text-anchor="middle">6</text><text x="254" y="150" text-anchor="middle">7</text>
+        <text x="299" y="150" text-anchor="middle" style="fill:var(--ink);font-weight:600">8</text>
+      </svg>
+    </section>
+
+    <div class="list">
+      <div class="dayrow"><span class="d"><b>12/8</b>화</span><span class="t"><span class="num">7시간 5분</span><a>밤잠 상세</a></span><span class="diff over">+5분</span></div>
+      <div class="dayrow"><span class="d"><b>12/7</b>월</span><span class="t"><span class="num">6시간 10분</span><a>밤잠 상세</a></span><span class="diff short">−50분</span></div>
+      <div class="dayrow"><span class="d"><b>12/6</b>일</span><span class="t"><span class="num">7시간 45분</span><a>밤잠 7시간 5분, 낮잠 40분</a></span><span class="diff over">+45분</span></div>
+      <div class="dayrow"><span class="d"><b>12/5</b>토</span><span class="t"><span class="num">5시간 40분</span><a>밤잠 상세</a></span><span class="diff short">−1시간 20분</span></div>
+      <div class="dayrow"><span class="d"><b>12/4</b>금</span><span class="t muted">기록 없음</span><span class="diff">—</span></div>
+    </div>
+    <p class="small muted">날짜는 잠에서 깬 날 기준이에요. 점선 칸은 기록이 없는 날로, 0시간과 구분해요.</p>
+  </div>
+  <nav class="tabbar glass">
+    <span class="tab"><svg class="i"><use href="#i-home"/></svg>홈</span>
+    <span class="tab on"><svg class="i"><use href="#i-hist"/></svg>기록</span>
+    <span class="tab"><svg class="i"><use href="#i-coach"/></svg>코칭</span>
+    <span class="tab"><svg class="i"><use href="#i-dev"/></svg>기기</span>
+  </nav>
+</div></div>
+<figcaption><b>기록 (낮 테마)</b>목표선은 호박색 점선. 목표 대비 차이를 오른쪽 배지로 빼서 날짜별로 바로 비교돼요. 부족은 빨강 대신 호박색으로 덜 경고적으로.</figcaption>
+</figure>
+
+<!-- ═════════ 세션 상세 ═════════ -->
+<figure>
+<div class="phone day"><div class="scr">
+  <div class="sb"><span class="num">08:13</span><span>●●● ▮</span></div>
+  <div class="top"><span class="back"><svg class="i"><use href="#i-back"/></svg></span><h1>12/7(월) 밤잠</h1></div>
+  <div class="body">
+    <div class="seq">
+      <div><span class="num">00:40</span><span class="k">침대 진입</span></div>
+      <div><span class="num">01:02</span><span class="k">입면 추정</span></div>
+      <div><span class="num">07:31</span><span class="k">기상</span></div>
+    </div>
+
+    <section class="sec">
+      <h3>밤사이 상태 (30초 판정)</h3>
+      <div class="band">
+        <span class="seg wake" style="left:0;width:5.3%"></span>
+        <span class="seg sleep" style="left:5.3%;width:34.7%"></span>
+        <span class="seg wake" style="left:40%;width:2.2%"></span>
+        <span class="seg sleep" style="left:42.2%;width:27.8%"></span>
+        <span class="seg none" style="left:70%;width:2.5%"></span>
+        <span class="seg sleep" style="left:72.5%;width:12.5%"></span>
+        <span class="seg wake" style="left:85%;width:2.2%"></span>
+        <span class="seg sleep" style="left:87.2%;width:11.6%"></span>
+        <span class="seg wake" style="left:98.8%;width:1.2%"></span>
+      </div>
+      <div class="band-ax"><span class="num">00:40</span><span class="num">04:07</span><span class="num">07:35</span></div>
+      <div class="legend">
+        <span><i class="sw" style="background:var(--sleep)"></i>수면</span>
+        <span><i class="sw" style="background:var(--sleep-soft)"></i>깸</span>
+        <span><i class="sw" style="box-shadow:inset 0 0 0 1px var(--muted)"></i>부재</span>
+        <span><i class="sw seg none" style="position:static"></i>판정 없음</span>
+      </div>
+    </section>
+
+    <div class="stats">
+      <div class="stat"><div class="k">수면</div><span class="num">6:10</span><span class="s">목표 7:00</span></div>
+      <div class="stat"><div class="k">중간 각성</div><span class="num">2회</span><span class="s">18분</span></div>
+      <div class="stat"><div class="k">판정 없음</div><span class="num">3%</span><span class="s">12분</span></div>
+    </div>
+
+    <section class="sec">
+      <h3>알람</h3>
+      <div class="note"><span class="num">07:30</span>에 울렸어요. 최종 기상 시각이라 목표 전에 깨웠고, 그때까지 <span class="num">6시간 10분</span> 잤어요.</div>
+    </section>
+    <p class="small muted">깬 시간, 부재, 판정 없는 시간은 수면 시간에서 빠져요.</p>
+  </div>
+</div></div>
+<figcaption><b>세션 상세</b>잠든 구간은 띠 아래쪽, 깬 구간은 위쪽에 그려 수면 그래프처럼 읽혀요. 세 시각은 흐름이라 가로 순서로.</figcaption>
+</figure>
+
+<!-- ═════════ 코칭 ═════════ -->
+<figure>
+<div class="phone night"><div class="scr tabs">
+  <div class="sb"><span class="num">21:30</span><span>●●● ▮</span></div>
+  <div class="top"><h1>코칭</h1></div>
+  <div class="body">
+    <section>
+      <p class="debt">최근 7일 동안 목표보다<span class="num">2시간 20분</span>덜 잤어요</p>
+      <p class="small muted" style="margin-top:6px">12/2(수) – 12/8(화), 유효한 날 6일</p>
+    </section>
+
+    <div class="week" aria-label="날짜별 부족분">
+      <div class="wk"><div class="col"><i style="height:7%"></i></div><b>2</b>수</div>
+      <div class="wk"><div class="col met"></div><b>3</b>목</div>
+      <div class="wk"><div class="col miss"><em>없음</em></div><b>4</b>금</div>
+      <div class="wk"><div class="col"><i style="height:57%"></i></div><b>5</b>토</div>
+      <div class="wk"><div class="col met"></div><b>6</b>일</div>
+      <div class="wk"><div class="col"><i style="height:36%"></i></div><b>7</b>월</div>
+      <div class="wk"><div class="col met"></div><b>8</b>화</div>
+    </div>
+    <p class="small muted" style="margin-top:-12px">위에서 내려오는 막대가 그날 모자란 만큼이에요. 초록은 목표를 채운 날.</p>
+
+    <section class="suggest">
+      <h4>며칠 덜 잔 날이 있어요. 목표를 15분 늘릴까요?</h4>
+      <div class="change"><span class="num from">7:00</span><svg class="i"><use href="#i-arrow"/></svg><span class="num">7:15</span></div>
+      <p class="small muted">늘린 목표를 채우려면 <span class="num">23:00</span>쯤 눕는 걸 권해요.</p>
+      <div class="btns" style="margin-top:14px"><button class="btn primary">15분 늘리기</button><button class="btn">그대로 두기</button></div>
+    </section>
+    <span class="how">계산 방법 보기</span>
+
+    <section class="sec">
+      <h3>다시 목표만큼 자는 데 도움이 되는 습관</h3>
+      <div class="list tips">
+        <div class="li"><b>같은 시간에 자고 일어나기</b><span>주말에도 일어나는 시각을 크게 바꾸지 않으면 몸의 리듬이 안정돼 잠들기 쉬워요.</span></div>
+        <div class="li"><b>목표만큼 누울 시간 만들기</b><span>일어날 시각에서 목표 수면시간을 거꾸로 계산해, 그보다 조금 일찍 눕도록 해 보세요.</span></div>
+        <div class="li"><b>오후부터 카페인 줄이기</b><span>커피·차·에너지 음료의 카페인은 몇 시간 동안 남아 잠드는 걸 방해할 수 있어요.</span></div>
+      </div>
+      <p class="more" style="margin-top:8px">6개 더 보기</p>
+    </section>
+    <p class="foot">일반적인 수면 습관 안내예요. 잠 문제가 오래 이어지면 전문가와 상담해 보세요.<br/>수면 기록은 비의료 참고 정보이며 진단이 아니에요.</p>
+  </div>
+  <nav class="tabbar glass">
+    <span class="tab"><svg class="i"><use href="#i-home"/></svg>홈</span>
+    <span class="tab"><svg class="i"><use href="#i-hist"/></svg>기록</span>
+    <span class="tab on"><svg class="i"><use href="#i-coach"/></svg>코칭</span>
+    <span class="tab"><svg class="i"><use href="#i-dev"/></svg>기기</span>
+  </nav>
+</div></div>
+<figcaption><b>코칭</b>‘근거: 12/2, 12/5, 12/7’ 텍스트 대신 7일 칸으로 어느 날 얼마나 모자랐는지 보여줘요. 아래로 스크롤하면 상황별 습관 팁 3개가 묶음 목록으로 이어져요.</figcaption>
+</figure>
+
+<!-- ═════════ 알람 ═════════ -->
+<figure>
+<div class="phone night"><div class="alarm">
+  <span class="num">06:44</span>
+  <div class="t">일어날 시간이에요</div>
+  <p class="r">목표 수면시간을 채웠어요<br/>누적 수면 <b class="num">7시간 2분</b></p>
+  <button class="btn">알람 끄기</button>
+</div></div>
+<figcaption><b>알람</b>화면 아래에서 새벽빛이 올라오는 배경. 홈의 기상 구간과 같은 호박색이라 “그 구간에 도달했다”가 이어져요.</figcaption>
+</figure>
+
+<!-- ═════════ 기기 ═════════ -->
+<p class="group-title">기기와 보정</p>
+<figure>
+<div class="phone night"><div class="scr tabs">
+  <div class="sb"><span class="num">21:32</span><span>●●● ▮</span></div>
+  <div class="top"><h1>기기</h1></div>
+  <div class="body">
+    <div class="devhead">
+      <span class="devicon"><svg class="i"><use href="#i-dev"/></svg></span>
+      <div><div class="name">침실 보드</div><div class="conn"><i class="pip ok"></i>연결됨, 192.168.0.12</div></div>
+    </div>
+    <div class="list">
+      <div class="li"><span class="k">기기 ID</span><span class="v">SLEEPAI-7F3A</span></div>
+      <div class="li"><span class="k">보드</span><span class="v">rpi-zero2w</span></div>
+      <div class="li"><span class="k">센서 펌웨어</span><span class="v">1.4.2</span></div>
+      <div class="li"><span class="k">API 버전</span><span class="v">0.3</span></div>
+    </div>
+    <section class="sec">
+      <h3>설치 보정</h3>
+      <div class="list"><div class="li link"><span>11/28 21:05 완료</span><span class="v">다시 보정<svg class="i chev" width="16" height="16"><use href="#i-chev"/></svg></span></div></div>
+    </section>
+    <section class="sec">
+      <h3>연동</h3>
+      <div class="list">
+        <div class="li"><span class="k">SmartThings</span><span class="v">연결됨</span></div>
+        <div class="li"><span class="k">보드 시각</span><span class="v">동기 완료</span></div>
+      </div>
+    </section>
+    <div class="list"><div class="li danger">연결 해제</div></div>
+    <details class="devtest" open>
+      <summary>테스트 도구 <span class="small muted">프로토타입 전용</span></summary>
+      <div class="tl">현재 상태</div>
+      <div class="chips"><span class="chip">침대에 없음</span><span class="chip">침대에 있음</span><span class="chip on">수면 추정 중</span><span class="chip">센서 연결 확인</span></div>
+      <div class="tl">알람 울리기</div>
+      <div class="chips"><span class="chip">목표 충족</span><span class="chip">최종 기상 시각</span></div>
+      <div class="tl">연동</div>
+      <div class="chips"><span class="chip">시각 동기 끊기</span><span class="chip">SmartThings 끊기</span><span class="chip">토큰 폐기 (401)</span></div>
+    </details>
+  </div>
+  <nav class="tabbar glass">
+    <span class="tab"><svg class="i"><use href="#i-home"/></svg>홈</span>
+    <span class="tab"><svg class="i"><use href="#i-hist"/></svg>기록</span>
+    <span class="tab"><svg class="i"><use href="#i-coach"/></svg>코칭</span>
+    <span class="tab on"><svg class="i"><use href="#i-dev"/></svg>기기</span>
+  </nav>
+</div></div>
+<figcaption><b>기기</b>정보는 설정 앱식 묶음 목록으로. 테스트 도구는 빗금 테두리로 “실제 앱엔 없는 영역”임을 구분하고 접을 수 있게.</figcaption>
+</figure>
+
+<!-- ═════════ 보정 ═════════ -->
+<figure>
+<div class="phone night"><div class="scr">
+  <div class="sb"><span class="num">21:40</span><span>●●● ▮</span></div>
+  <div class="top"><span class="back"><svg class="i"><use href="#i-back"/></svg></span><h1>설치 보정</h1></div>
+  <div class="body">
+    <div class="diagram">
+      <svg viewBox="0 0 320 150">
+        <line x1="10" y1="130" x2="310" y2="130" stroke="var(--line)" stroke-width="1.5"/>
+        <rect x="150" y="100" width="150" height="22" rx="6" fill="var(--raise)"/>
+        <rect x="150" y="92" width="34" height="10" rx="4" fill="var(--raise)"/>
+        <line x1="150" y1="122" x2="150" y2="130" stroke="var(--raise)" stroke-width="4"/>
+        <line x1="296" y1="122" x2="296" y2="130" stroke="var(--raise)" stroke-width="4"/>
+        <rect x="34" y="34" width="14" height="22" rx="4" fill="var(--sleep)"/>
+        <path d="M48 45 L200 96" stroke="var(--sleep)" stroke-dasharray="4 4" stroke-width="1.5"/>
+        <path d="M48 45 L48 130" stroke="var(--muted)" stroke-width="1" stroke-dasharray="2 3"/>
+        <path d="M48 70 A 25 25 0 0 0 72 53" fill="none" stroke="var(--dawn)" stroke-width="1.5"/>
+        <text x="22" y="92" text-anchor="end">1.0</text><text class="lbl" x="22" y="106" text-anchor="end">m</text>
+        <line x1="48" y1="140" x2="150" y2="140" stroke="var(--muted)" stroke-width="1"/>
+        <text x="99" y="148" text-anchor="middle" style="font-size:11px">1.0 m</text>
+        <text x="80" y="74" style="fill:var(--dawn)">45°</text>
+        <text class="lbl" x="58" y="30">센서</text>
+        <text class="lbl" x="225" y="88">침대</text>
+      </svg>
+    </div>
+    <div class="list">
+      <div class="li"><span>센서 높이</span><span class="mini-step"><span class="round">−</span><span class="num">1.0 m</span><span class="round">+</span></span></div>
+      <div class="li"><span>침대까지 거리</span><span class="mini-step"><span class="round">−</span><span class="num">1.0 m</span><span class="round">+</span></span></div>
+      <div class="li"><span>각도</span><span class="mini-step"><span class="round">−</span><span class="num">45°</span><span class="round">+</span></span></div>
+    </div>
+    <section class="progress">
+      <div class="dots"><i class="done"></i><i class="cur"></i><i></i><i></i></div>
+      <div class="step">2 / 4단계</div>
+      <div class="guide">침대에 바로 누워 30초간 움직이지 말아 주세요</div>
+      <p class="small muted">이전 보정(11/28)은 통과할 때까지 그대로 쓰여요.</p>
+    </section>
+    <div class="dock"><button class="btn ghost">보정 취소</button></div>
+  </div>
+</div></div>
+<figcaption><b>설치 보정 (진행 중)</b>숫자 입력 3개를 옆모습 그림과 연결해 무엇을 재는지 한눈에. 단계는 순서라 4칸 진행 막대로.</figcaption>
+</figure>
+
+<!-- ═════════ 시작 ═════════ -->
+<p class="group-title">처음 연결</p>
+<figure>
+<div class="phone night"><div class="scr">
+  <div class="sb"><span class="num">21:00</span><span>●●● ▮</span></div>
+  <div class="body">
+    <svg class="i hero-mark" viewBox="0 0 24 24" style="stroke-width:1.1"><use href="#i-home"/></svg>
+    <p class="hero-h">침대 옆 센서가 잠든 시간을 세고, 목표만큼 자면 깨워 드려요.</p>
+    <div class="list facts-list">
+      <div class="li"><svg class="i"><use href="#i-bed"/></svg><span><b>측정하는 것</b><span>침대에 있는지, 호흡·심박·움직임. 수면 기록과 알람 설정.</span></span></div>
+      <div class="li"><svg class="i"><use href="#i-house"/></svg><span><b>저장하는 곳</b><span>측정값과 기록은 집 안의 보드에 저장돼요. 앱엔 연결 정보와 최근 14일 기록 사본만 남고, 연결을 해제하면 지워져요.</span></span></div>
+      <div class="li"><svg class="i"><use href="#i-link"/></svg><span><b>SmartThings</b><span>자동화에 필요한 상태만 전달해요.</span></span></div>
+    </div>
+    <p class="small muted">수면 기록은 비의료 참고 정보이며, 진단이나 치료에 쓰이지 않아요.</p>
+    <div class="dock">
+      <div class="agree"><span class="box"><svg class="i" style="stroke-width:2.4"><use href="#i-check"/></svg></span>위 내용을 확인했고 동의해요</div>
+      <button class="btn primary">시작하기</button>
+    </div>
+  </div>
+</div></div>
+<figcaption><b>시작하기</b>라벨 달린 카드 3장 대신 아이콘 행 3개. 동의와 버튼은 하단 고정.</figcaption>
+</figure>
+
+<!-- ═════════ 기기 찾기 ═════════ -->
+<figure>
+<div class="phone night"><div class="scr">
+  <div class="sb"><span class="num">21:01</span><span>●●● ▮</span></div>
+  <div class="top"><h1>기기 찾기</h1></div>
+  <div class="body">
+    <div class="radar"><i></i><i></i><i></i><span class="core"><svg class="i"><use href="#i-dev"/></svg></span></div>
+    <p class="center muted" style="text-align:center;margin-top:-18px">같은 Wi-Fi에서 보드를 찾고 있어요<br/><span class="small"><span class="num">192.168.0</span>.x 확인 중 <span class="num">84 / 254</span></span></p>
+    <div class="list found">
+      <div class="li link"><span><b>침실 보드</b><small>SLEEPAI-7F3A, 192.168.0.12, 마지막 연결</small></span><svg class="i chev" width="18" height="18"><use href="#i-chev"/></svg></div>
+    </div>
+    <span class="more" style="align-self:center;margin-top:-10px">그만 찾기</span>
+    <section class="sec">
+      <h3>목록에 없다면 주소로 연결</h3>
+      <div class="field"><span class="input">예: 192.168.0.12</span><button class="btn">연결</button></div>
+      <p class="small muted" style="margin-top:8px">포트를 빼면 8000번으로 연결해요.</p>
+    </section>
+    <section class="sec">
+      <h3>아직 Wi-Fi에 연결하지 않은 새 보드</h3>
+      <button class="btn ghost" style="gap:8px"><svg class="i" width="18" height="18"><use href="#i-bt"/></svg>블루투스로 Wi-Fi 설정하기</button>
+    </section>
+  </div>
+</div></div>
+<figcaption><b>기기 찾기</b>찾는 중일 때만 레이더 파동이 움직여요(앱 전체에서 유일한 자동 애니메이션, 동작 줄이기 설정 시 정지). 찾은 경로(마지막 연결, 같은 대역 등)를 함께 보여주고, 새 보드 설치는 맨 아래 블루투스 버튼으로.</figcaption>
+</figure>
+
+<!-- ═════════ 새 보드 설치: 코드 ═════════ -->
+<figure>
+<div class="phone night"><div class="scr">
+  <div class="sb"><span class="num">21:03</span><span>●●● ▮</span></div>
+  <div class="top"><span class="back"><svg class="i"><use href="#i-back"/></svg></span><h1>새 보드 설치</h1></div>
+  <div class="body">
+    <div class="steps"><span class="done">보드 찾기</span><span class="cur">페어링 코드</span><span>Wi-Fi</span><span>연결 확인</span></div>
+    <section>
+      <p class="lead2">보드 라벨의 페어링 코드 6자리를 넣어 주세요.</p>
+      <p class="small muted" style="margin-top:4px">침실 보드, SLEEPAI-7F3A</p>
+    </section>
+    <div class="code"><span class="num">4</span><span class="num">8</span><span class="num">1</span><span class="cur"></span><span></span><span></span></div>
+    <p class="small" style="color:var(--err)">코드가 맞지 않아요. 4번 더 시도할 수 있어요.</p>
+    <div class="dock"><button class="btn primary off">확인</button></div>
+  </div>
+</div></div>
+<figcaption><b>새 보드 설치 · 페어링 코드</b>Wi-Fi 설정은 실제로 순서가 있는 흐름이라 위에 4단계 표시. 코드는 칸 6개, 숫자 키패드가 바로 올라오는 형태.</figcaption>
+</figure>
+
+<!-- ═════════ 새 보드 설치: Wi-Fi ═════════ -->
+<figure>
+<div class="phone night"><div class="scr">
+  <div class="sb"><span class="num">21:04</span><span>●●● ▮</span></div>
+  <div class="top"><span class="back"><svg class="i"><use href="#i-back"/></svg></span><h1>새 보드 설치</h1></div>
+  <div class="body">
+    <div class="steps"><span class="done">보드 찾기</span><span class="done">페어링 코드</span><span class="cur">Wi-Fi</span><span>연결 확인</span></div>
+    <p class="lead2">보드를 연결할 Wi-Fi를 골라 주세요.</p>
+    <div class="list wifi">
+      <div class="li link"><svg class="sig" viewBox="0 0 22 18"><rect x="0" y="13" width="4" height="5" rx="1" fill="currentColor"/><rect x="6" y="9" width="4" height="9" rx="1" fill="currentColor"/><rect x="12" y="5" width="4" height="13" rx="1" fill="currentColor"/><rect x="18" y="0" width="4" height="18" rx="1" fill="currentColor"/></svg><span><b>HOME_2G</b><small>비밀번호 필요</small></span><svg class="i" width="16" height="16" style="color:var(--muted)"><use href="#i-lock"/></svg></div>
+      <div class="li link"><svg class="sig" viewBox="0 0 22 18"><rect x="0" y="13" width="4" height="5" rx="1" fill="currentColor"/><rect x="6" y="9" width="4" height="9" rx="1" fill="currentColor"/><rect x="12" y="5" width="4" height="13" rx="1" fill="currentColor"/><rect class="off" x="18" y="0" width="4" height="18" rx="1" fill="currentColor"/></svg><span><b>iptime_living</b><small>비밀번호 필요</small></span><svg class="i" width="16" height="16" style="color:var(--muted)"><use href="#i-lock"/></svg></div>
+      <div class="li link"><svg class="sig" viewBox="0 0 22 18"><rect x="0" y="13" width="4" height="5" rx="1" fill="currentColor"/><rect x="6" y="9" width="4" height="9" rx="1" fill="currentColor"/><rect class="off" x="12" y="5" width="4" height="13" rx="1" fill="currentColor"/><rect class="off" x="18" y="0" width="4" height="18" rx="1" fill="currentColor"/></svg><span><b>Guest_Free</b><small>열린 망</small></span></div>
+      <div class="li dis"><svg class="sig" viewBox="0 0 22 18"><rect x="0" y="13" width="4" height="5" rx="1" fill="currentColor"/><rect class="off" x="6" y="9" width="4" height="9" rx="1" fill="currentColor"/><rect class="off" x="12" y="5" width="4" height="13" rx="1" fill="currentColor"/><rect class="off" x="18" y="0" width="4" height="18" rx="1" fill="currentColor"/></svg><span><b>CORP-SECURE</b><small>회사용 인증은 지원하지 않아요</small></span></div>
+    </div>
+    <div style="display:flex;justify-content:space-between"><span class="more">목록에 없는 Wi-Fi 직접 입력</span><span class="more">다시 찾기</span></div>
+    <p class="small muted">보드는 2.4GHz Wi-Fi만 쓸 수 있어요. 5GHz 전용 망은 목록에 보이지 않아요.</p>
+  </div>
+</div></div>
+<figcaption><b>새 보드 설치 · Wi-Fi 고르기</b>▂▄▆█ 문자와 🔒 이모지 대신 신호 막대와 자물쇠 아이콘. 쓸 수 없는 망은 흐리게 남겨 왜 안 되는지 보여줘요.</figcaption>
+</figure>
+
+<!-- ═════════ 페어링 ═════════ -->
+<figure>
+<div class="phone night"><div class="scr">
+  <div class="sb"><span class="num">21:02</span><span>●●● ▮</span></div>
+  <div class="top"><span class="back"><svg class="i"><use href="#i-back"/></svg></span><h1>페어링</h1></div>
+  <div class="body">
+    <section class="board-card">
+      <span class="devicon" style="background:var(--raise)"><svg class="i"><use href="#i-dev"/></svg></span>
+      <p class="name">침실 보드와 연결할까요?</p>
+      <p class="id">SLEEPAI-7F3A</p>
+      <div class="li"><span class="k">주소</span><span class="v">192.168.0.12:8000</span></div>
+      <div class="li"><span class="k">API 버전</span><span class="v">0.3</span></div>
+    </section>
+    <div class="dock"><button class="btn primary">연결하기</button></div>
+  </div>
+</div></div>
+<figcaption><b>페어링</b>질문을 보드 카드의 제목으로 올려 무엇에 동의하는지 분명하게. 브랜치에서 빠진 테스트 안내는 지웠어요.</figcaption>
+</figure>
+
+</main>
+
+<script>
+  const btns = document.querySelectorAll('.toggle button');
+  const phones = document.querySelectorAll('.phone');
+  const orig = [...phones].map(p => p.classList.contains('day') ? 'day' : 'night');
+  btns.forEach(b => b.addEventListener('click', () => {
+    const t = b.dataset.t;
+    btns.forEach(x => x.setAttribute('aria-pressed', x === b));
+    phones.forEach((p, i) => { p.classList.remove('day', 'night'); p.classList.add(t === 'mixed' ? orig[i] : t); });
+    document.body.classList.toggle('dark', t !== 'day');
+  }));
+  // 처음엔 화면마다 쓰이는 시간대에 맞춘 테마로 보여준다 (밤: 홈·설정·코칭… / 낮: 기록·상세)
+  document.body.classList.add('dark');
+
+  // ── 취침/기상 다이얼 ──
+  (function () {
+    const card = document.getElementById('dialcard');
+    if (!card) return;
+    const svg = card.querySelector('.dial');
+    const C = 150, R = 128, MIN = 180, MAX = 720, EXT_MIN = 15, EXT_MAX = 240;
+    // 보드 설정과의 관계: goal = 기상 − 취침, wake_earliest = 기상, wake_latest = 기상 + 더 재우기
+    const st = { bed: 23 * 60 + 30, wake: 6 * 60 + 30, ext: 60 };
+    let view = [0, 0, 300, 300], zoomed = false;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const pad = (n) => String(n).padStart(2, '0');
+    const mod = (m) => ((m % 1440) + 1440) % 1440;
+    const hm = (m) => { m = mod(m); return pad(Math.floor(m / 60)) + ':' + pad(m % 60); };
+    const dur = (m) => { const h = Math.floor(m / 60), r = m % 60; return h && r ? h + '시간 ' + r + '분' : h ? h + '시간' : r + '분'; };
+    const pt = (m, r = R) => { const a = (m / 1440) * 2 * Math.PI - Math.PI / 2; return [C + r * Math.cos(a), C + r * Math.sin(a)]; };
+    const arc = (a, b) => {
+      const span = mod(b - a);
+      const [x1, y1] = pt(a), [x2, y2] = pt(b);
+      return `M${x1.toFixed(2)} ${y1.toFixed(2)} A${R} ${R} 0 ${span > 720 ? 1 : 0} 1 ${x2.toFixed(2)} ${y2.toFixed(2)}`;
+    };
+    // 시간 눈금
+    let html = '';
+    for (let h = 0; h < 24; h++) {
+      const m = h * 60, major = h % 6 === 0;
+      const [x1, y1] = pt(m, 106), [x2, y2] = pt(m, major ? 97 : 101);
+      html += `<line class="tick${major ? ' major' : ''}" vector-effect="non-scaling-stroke" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"/>`;
+      if (h % 3 === 0) { const [tx, ty] = pt(m, 84); html += `<text class="hr${major ? ' major' : ''}" x="${tx}" y="${ty}">${h}</text>`; }
+    }
+    svg.querySelector('[data-ticks]').innerHTML = html;
+    // 확대했을 때만 보이는 눈금: 호 바로 바깥에 1분·5분·15분 눈금과 15분 시각.
+    // 호와 같은 반지름 근처에 두어 간격이 호와 맞게 하고, 화면 픽셀 기준 크기를 확대 비율로 나눠 그린다.
+    const fine = svg.querySelector('[data-fine]');
+    let fineKey = '';
+    function drawFine(z) {
+      const from = st.wake - 90, to = st.wake + st.ext + 90;
+      const key = `${z.toFixed(2)}|${from}|${to}`;
+      if (key === fineKey) return; fineKey = key;
+      const r0 = R + 19 / z;               // 호(26px)와 트랙(34px) 바깥
+      let h = '';
+      for (let m = from; m <= to; m++) {
+        const q = m % 15 === 0, f = m % 5 === 0;
+        if (!f) continue;                    // 5분 단위로 맞추므로 5분 눈금까지만
+        const len = (q ? 11 : f ? 7 : 4) / z;
+        const [x1, y1] = pt(m, r0), [x2, y2] = pt(m, r0 + len);
+        h += `<line class="${q ? 'q' : f ? 'f' : ''}" x1="${x1.toFixed(2)}" y1="${y1.toFixed(2)}" x2="${x2.toFixed(2)}" y2="${y2.toFixed(2)}"/>`;
+        if (q) { const [tx, ty] = pt(m, r0 + 32 / z); h += `<text x="${tx.toFixed(2)}" y="${ty.toFixed(2)}" font-size="${(11 / z).toFixed(2)}">${hm(m)}</text>`; }
+      }
+      fine.innerHTML = h;
+    }
+
+    const out = (k) => card.querySelector(`[data-out="${k}"]`);
+    const goal = () => mod(st.wake - st.bed);
+    const hex = (c) => { c = c.replace('#', ''); return [0, 2, 4].map((i) => parseInt(c.slice(i, i + 2), 16)); };
+    const mix = (a, b, t) => 'rgb(' + a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',') + ')';
+    // stops: [[0~1 위치, 색], ...]. 2분 조각마다 위치에 맞는 색을 섞어 칠한다
+    const colorAt = (stops, t) => {
+      for (let i = 1; i < stops.length; i++) {
+        if (t <= stops[i][0]) {
+          const [p0, c0] = stops[i - 1], [p1, c1] = stops[i];
+          return mix(hex(c0), hex(c1), p1 > p0 ? (t - p0) / (p1 - p0) : 1);
+        }
+      }
+      return mix(hex(stops[stops.length - 1][1]), hex(stops[stops.length - 1][1]), 0);
+    };
+    function gradArc(key, from, to, stops) {
+      const g = svg.querySelector(`[data-grad="${key}"]`);
+      const span = mod(to - from);
+      if (!span) { g.innerHTML = ''; return; }
+      const n = Math.max(6, Math.ceil(span / 2));
+      let h = '';
+      for (let i = 0; i < n; i++) {
+        const m0 = from + (span * i) / n, m1 = from + (span * (i + 1)) / n + (i < n - 1 ? 0.4 : 0);
+        h += `<path vector-effect="non-scaling-stroke" stroke="${colorAt(stops, (i + 0.5) / n)}" d="${arc(m0, m1)}"/>`;
+      }
+      g.innerHTML = h;
+    }
+    function render() {
+      const z = 300 / view[2];
+      svg.setAttribute('viewBox', view.map((v) => v.toFixed(2)).join(' '));
+      const gm = goal(), late = st.wake + st.ext;
+      const cs = getComputedStyle(card), col = (n) => cs.getPropertyValue(n).trim();
+      // 수면: 깊은 밤이 길게 이어지다 마지막 1/3쯤부터 일출처럼 밝아진다
+      gradArc('goal', st.bed, st.wake, [[0, col('--g-deep')], [0.62, col('--g-night')], [0.84, col('--g-violet')], [0.95, col('--g-rose')], [1, col('--g-peach')]]);
+      // 기상 구간: 시작 10분(구간의 40%까지)만 복숭아빛에서 노랑으로 섞이고 나머지는 노랑
+      const blend = st.ext ? Math.min(10, st.ext * 0.4) / st.ext : 0;
+      gradArc('ext', st.wake, late, [[0, col('--g-peach')], [blend, col('--g-sun')], [1, col('--g-sun')]]);
+      const hit = svg.querySelector('[data-arc="hit"]');
+      if (st.ext) hit.setAttribute('d', arc(st.wake, late)); else hit.removeAttribute('d');
+      // || 표시: 기상 손잡이에 가리지 않는 노란 부분 한가운데. 누르면 확대되는 구간일 때만
+      const grip = svg.querySelector('[data-grip]');
+      const showGrip = st.ext > 0 && st.ext < FULL_AT && !zoomed;
+      grip.style.display = showGrip ? '' : 'none';
+      if (showGrip) {
+        const gm = st.wake + 23.3 + st.ext / 2;      // 손잡이 반지름(13)과 둥근 끝(13)을 뺀 보이는 노란 부분의 가운데
+        grip.querySelectorAll('line').forEach((ln, i) => {
+          const m = gm + (i ? 3.6 : -3.6);
+          const [x1, y1] = pt(m, R - 6), [x2, y2] = pt(m, R + 6);
+          ln.setAttribute('x1', x1); ln.setAttribute('y1', y1); ln.setAttribute('x2', x2); ln.setAttribute('y2', y2);
+        });
+      }
+      // 손잡이는 확대해도 화면에서 적당한 크기로 (조금만 커지게)
+      const k = (1 + (z - 1) * 0.12) / z;
+      for (const key of ['bed', 'wake', 'late']) {
+        const m = key === 'late' ? late : st[key];
+        const [x, y] = pt(m);
+        const h = svg.querySelector(`[data-h="${key}"]`);
+        h.setAttribute('transform', `translate(${x.toFixed(2)} ${y.toFixed(2)}) scale(${k.toFixed(4)})`);
+        h.setAttribute('aria-valuetext', hm(m));
+      }
+      if (z > 1.05) drawFine(z);
+      svg.querySelector('[data-h="late"]').classList.toggle('show', st.ext >= FULL_AT || drag === 'late');
+      out('hint').textContent = '5분 단위로 맞추는 중';
+      out('bed').textContent = hm(st.bed);
+      out('wake').textContent = hm(st.wake);
+      out('dur').textContent = dur(gm);
+      out('late').textContent = hm(late);
+      out('durnote').textContent = `기상 구간 ${dur(st.ext)}`;
+    }
+
+    // 확대: 기상~최종 기상 구간이 화면 가운데 오도록 viewBox를 옮긴다.
+    // 구간이 1시간까지는 같은 비율(1시간이 딱 들어가는 비율)로, 그보다 길면 그만큼 덜 확대한다.
+    const FIT_MIN = 60, FULL_AT = 60, EDGE = 90, Z_MIN = 1.6;   // 확대는 최소 1시간 크기, 1시간부터는 확대 없이 전체 다이얼에서
+    const chordOf = (w) => 2 * R * Math.sin(Math.min(w, 719) / 1440 * Math.PI);
+    const zoomFor = (w) => Math.max(Z_MIN, (300 - EDGE) / chordOf(Math.max(w, FIT_MIN)));
+    function targetView() {
+      const z = zoomFor(st.ext), sz = 300 / z;
+      const [cx, cy] = pt(st.wake + st.ext / 2, R + 16 / z);   // 바깥 눈금 쪽으로 살짝 치우쳐 가운데 맞춤
+      return [cx - sz / 2, cy - sz / 2, sz, sz];
+    }
+    let anim = 0;
+    function animateTo(to) {
+      const id = ++anim, from = view.slice(), t0 = performance.now(), D = reduce ? 0 : 380;
+      const ease = (t) => 1 - Math.pow(1 - t, 3);
+      const step = (now) => {
+        if (id !== anim) return;                 // 새로 끌기 시작하면 멈춘다
+        const t = D ? Math.min(1, (now - t0) / D) : 1;
+        view = from.map((v, i) => v + (to[i] - v) * ease(t));
+        render();
+        if (t < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+    const zoomIn = () => { if (zoomed) return; zoomed = true; card.classList.add('zoomed'); animateTo(targetView()); };
+    const zoomOut = () => { zoomed = false; card.classList.remove('zoomed'); animateTo([0, 0, 300, 300]); };
+    card.querySelector('.zoomdone').addEventListener('click', zoomOut);
+    svg.querySelector('[data-arc="hit"]').addEventListener('click', () => { if (st.ext < FULL_AT) zoomIn(); });
+
+    // 끌기: 5분 단위. 목표 3~12시간, 최종 기상이 자정을 넘지 않게
+    const apply = (key, m) => {
+      m = mod(Math.round(m / 5) * 5);
+      if (key === 'bed') {
+        st.bed = mod(st.wake - Math.min(MAX, Math.max(MIN, mod(st.wake - m))));
+      } else if (key === 'wake') {
+        let w = mod(st.bed + Math.min(MAX, Math.max(MIN, mod(m - st.bed))));
+        if (w + st.ext > 1439) w = 1439 - st.ext;
+        st.wake = w;
+      } else {
+        let e = mod(m - st.wake); if (e > 720) e = EXT_MIN;
+        st.ext = Math.max(EXT_MIN, Math.min(EXT_MAX, e, 1435 - st.wake));
+      }
+    };
+    const toSvg = (e) => new DOMPoint(e.clientX, e.clientY).matrixTransform(svg.getScreenCTM().inverse());
+    const angleMin = (q) => mod(((Math.atan2(q.y - C, q.x - C) + Math.PI / 2) / (2 * Math.PI)) * 1440);
+    const pxPerUnit = () => svg.getBoundingClientRect().width / 300;   // 다이얼 1단위가 화면에서 몇 px인지
+    const minLen = (2 * Math.PI * R) / 1440;                           // 호 위 1분의 길이(단위)
+    let drag = null, moved = false, start = null, last = null, acc = 0;
+    const valueOf = (key) => (key === 'late' ? st.wake + st.ext : st[key]);
+    const wrapDiff = (x) => ((x % 1440) + 2160) % 1440 - 720;
+    svg.addEventListener('pointerdown', (e) => {
+      const h = e.target.closest('.handle'); if (!h) return;
+      anim++;                                    // 돌아가는 중이던 확대 애니메이션은 멈춘다
+      drag = h.dataset.h; moved = false; start = last = [e.clientX, e.clientY]; acc = valueOf(drag);
+      try { svg.setPointerCapture(e.pointerId); } catch {} e.preventDefault();
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!drag) return;
+      if (!moved && Math.hypot(e.clientX - start[0], e.clientY - start[1]) < 3) return;
+      moved = true;
+      if (!zoomed) { apply(drag, angleMin(toSvg(e))); render(); return; }
+
+      // 확대 중: 손가락이 호를 따라 움직인 거리만큼 값을 바꾼다 (화면이 움직여도 값이 튀지 않게)
+      const dx = e.clientX - last[0], dy = e.clientY - last[1]; last = [e.clientX, e.clientY];
+      const ppm = minLen * (300 / view[2]) * pxPerUnit();          // 화면에서 1분이 몇 px인지
+      const th = valueOf(drag) / 1440 * 2 * Math.PI - Math.PI / 2;
+      acc += (dx * -Math.sin(th) + dy * Math.cos(th)) / ppm;
+      apply(drag, acc);
+      const now = valueOf(drag);
+      if (Math.abs(wrapDiff(acc - now)) > 5) acc = now;            // 한계에 닿으면 더 밀린 만큼은 버린다
+
+      // 1시간을 넘으면 반대쪽 끝을 고정점으로 조금씩 축소 (끌던 끝이 안쪽으로 따라 들어온다)
+      const zWant = zoomFor(st.ext);
+      if (zWant < 300 / view[2] - 1e-3) {
+        const [ax, ay] = pt(drag === 'late' ? st.wake : st.wake + st.ext);
+        const fx = (ax - view[0]) / view[2], fy = (ay - view[1]) / view[3], sz = 300 / zWant;
+        view = [ax - fx * sz, ay - fy * sz, sz, sz];
+      }
+      // 끌던 끝(손잡이와 시각 글자)이 화면 밖으로 나가려 하면 그만큼 따라간다
+      const [px, py] = pt(valueOf(drag), R + 14 / (300 / view[2]));
+      const m = 56 / ((300 / view[2]) * pxPerUnit());
+      view[0] = Math.min(px - m, Math.max(px + m - view[2], view[0]));
+      view[1] = Math.min(py - m, Math.max(py + m - view[3], view[1]));
+      render();
+    });
+    const end = () => {
+      // 기상 손잡이를 끌지 않고 톡 누르면 확대
+      if (drag === 'wake' && !moved) zoomIn();
+      // 손을 떼면 바뀐 구간에 맞게 다시 가운데로 확대·축소한다
+      else if (drag && moved && zoomed) {
+        if (st.ext >= FULL_AT) zoomOut();       // 길게 늘렸으면 전체 다이얼로 돌아가 끝 손잡이로 이어서 돌린다
+        else animateTo(targetView());
+      }
+      // 전체 다이얼에서 끝 손잡이로 1시간 밑까지 줄이고 손을 떼면 그 구간을 확대해 보여준다
+      else if (drag === 'late' && moved && st.ext > 0 && st.ext < FULL_AT) zoomIn();
+      drag = null;
+      render();
+    };
+    window.addEventListener('pointerup', end); window.addEventListener('pointercancel', () => { drag = null; });
+    svg.querySelectorAll('.handle').forEach((h) => h.addEventListener('keydown', (e) => {
+      const d = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
+      if (e.key === 'Enter' && h.dataset.h === 'wake') { zoomed ? zoomOut() : zoomIn(); return; }
+      if (e.key === 'Escape' && zoomed) { zoomOut(); return; }
+      if (!d) return;
+      e.preventDefault(); const key = h.dataset.h;
+      const cur = key === 'late' ? st.wake + st.ext : st[key];
+      apply(key, cur + d * 5); render();
+      if (zoomed && key === 'late') { if (st.ext >= FULL_AT) zoomOut(); else animateTo(targetView()); }
+      else if (key === 'late' && st.ext > 0 && st.ext < FULL_AT) zoomIn();
+    }));
+    // 테마를 바꾸면 그라데이션 색을 다시 읽는다
+    new MutationObserver(() => render()).observe(card.closest(".phone"), { attributes: true, attributeFilter: ["class"] });
+    render();
+  })();
+</script>
+</body>
+</html>
