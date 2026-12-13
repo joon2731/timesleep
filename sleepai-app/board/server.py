@@ -1,0 +1,1187 @@
+# SleepAI 보드 서버
+# 센서 → 30초 판단 → 현재 상태 → 세션·알람·코칭 → SQLite 저장 → 앱·SmartThings용 HTTP API
+#
+# API 형식은 앱 저장소(timesleep)의 sleepai-app/app/src/types.ts = mock-board/server.py와 같다
+# (설계서 부록 A). 앱은 가짜 보드 서버에서 이 서버로 주소만 바꾸면 그대로 동작해야 한다.
+#
+# 실행
+#   파이(IWR 센서):    python3 server.py --source iwr            ← iwr_reader.py 완성 후
+#   IWR 녹화 재생:     python3 server.py --source iwr-file --file iwr_test/phase_seated_60s_raw.csv
+#   센서 없이(가짜 밤): python3 server.py --source fake --speed 60      ← 앱 개발용, 60배 빨리 감기
+#   공개 데이터 재생:   python3 server.py --source replay --file replay_sbj05_10hz.npz --speed 240
+#   (예전 MR60 센서:   python3 server.py --source mr60)
+#
+# 구역: 1 설정 · 2 저장(SQLite) · 3 설치 보정 · 4 세션·알람·코칭 · 5 입력 · 6 보드 · 7 API · 8 실행
+
+import argparse
+import glob
+import hashlib
+import json
+import math
+import os
+import random
+import secrets
+import socket
+import sqlite3
+import subprocess
+import threading
+import time
+from datetime import date, datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+from zoneinfo import ZoneInfo
+
+import numpy as np
+
+from realtime import LABELS, SleepEngine, StateMachine
+
+
+def default_model(source, folder="models", sfreq=None):
+    """models/ 에서 쓸 모델을 고름. IWR 레이더 입력이면 IWR 위상으로 학습한 모델(model_*_iwr_*)을, 다른 입력이면 4GHz 신호로 학습한 모델을 먼저.
+    (개발용 사람만으로 학습한 평가용 모델 *_dev 는 고르지 않음)
+    sfreq(센서의 초당 프레임 수)를 주면 그 속도로 학습한 모델을 먼저 고름 — 20Hz·10Hz 모델이 같이 있을 때 설정 파일의 속도에 맞는 쪽"""
+    cands = [c for c in sorted(glob.glob(os.path.join(folder, "model_*.pkl"))) if not c.endswith("_dev.pkl")]
+    iwr = [c for c in cands if "_iwr_" in os.path.basename(c)]
+    rest = [c for c in cands if c not in iwr]
+    pick = (iwr or rest) if source in ("iwr", "iwr-file") else (rest or iwr)
+    if sfreq:
+        same = []
+        for c in pick:
+            try:
+                with open(c[:-4] + ".json", encoding="utf-8") as f:
+                    if abs(float(json.load(f)["sfreq_train"]) - float(sfreq)) <= 0.5:
+                        same.append(c)
+            except (OSError, KeyError, ValueError):
+                pass
+        pick = same or pick
+    return pick[-1][:-4]
+
+# ====================================================================== 1. 설정
+HOST = socket.gethostname()
+CFG = {
+    "DEVICE_ID": os.environ.get("SLEEPAI_DEVICE_ID") or f"sleepai-{HOST}",   # 가짜 보드 서버와 같은 규칙
+    "NAME": os.environ.get("SLEEPAI_NAME") or f"sleep ai ({HOST})",
+    "API_VERSION": "0.1",                 # 앱 types.ts / 가짜 보드 서버와 같은 값
+    "PORT": 8000,                         # 앱 기본 포트 (설계서 2.2)
+    "TIMEZONE": "Asia/Seoul",
+    "SENSOR_NAME": "IWR6843ISK-ODS",
+    "DB_PATH": "sleepai.db",
+    "PAIR_CODE_FILE": "pair_code.txt",   # 보드 라벨에 적을 6자리 코드 (없으면 처음 실행 때 만듦)
+    # 페어링 코드 검사. 앱에 코드 입력칸이 생기면(연결 계획 2단계) True로 바꾼다.
+    # False여도 코드를 보내면 검사한다 (SmartThings 드라이버는 설정된 코드를 보냄)
+    "REQUIRE_PAIR_CODE": False,           # 지금 앱은 코드를 보내지 않으므로 False 유지
+    "PAIR_MAX_FAIL": 5,                   # 연속으로 틀리면
+    "PAIR_LOCK_SEC": 60,                  # 이만큼 잠금
+    "SMARTTHINGS_SEEN_SEC": 30,           # 허브가 이 시간 안에 조회했으면 '연동됨' (가짜 서버와 같음)
+    # 현재 상태
+    "PRESENCE_ON_SEC": 5,     # 재실이 이만큼 이어져야 '침대에 있음'
+    "PRESENCE_OFF_SEC": 20,   # 재실 없음이 이만큼 이어져야 '침대에 없음'
+    "ONSET_MIN": 10,          # 잠 판단이 이만큼 이어지면 입면 확정 (설계 범위 10~20분, 실험 후 결정)
+    "FAST_WAKE_SEC": 5,       # 빠른 길: 큰 움직임이 이만큼 이어지면 바로 깸
+    "SENSOR_GAP_SEC": 3,      # 프레임이 이만큼 없으면 판단 불가
+    "NEW_NIGHT_HOURS": 3,     # 이만큼 침대를 비웠다가 들어오면 새 밤 (보정을 처음부터)
+    "BIG_MOVE_RATIO": 5.0,    # 평소 1초 움직임의 몇 배면 '크게 움직임' (학습과 같은 값)
+    # 세션 (설계서 6장 '설정값 3개' 중 실험 전 제안값)
+    "SESSION_AWAY_END_MIN": 20,   # 침대를 이만큼 비우면 세션 종료 (화장실 등 짧은 이탈은 이어짐)
+    "NAP_HOURS": (10, 19),        # 입면 시각(현지)이 이 사이면 낮잠으로 표시
+    # 알람 (설계서 7장)
+    "ALARM_LATE_GRACE_MIN": 30,   # 최종 기상 시각이 이만큼 지난 뒤 켜졌으면 울리지 않음 (재시작 대비)
+    # 코칭 (설계서 9장, 프로토타입 값)
+    "VALID_DAY_MAX_NONE": 0.25,   # 판정 없음 비율이 이 이하인 날만 유효일 (20~30%, 실험 후 결정)
+    "DEBT_MET_MIN": 30,
+    "DEBT_STREAK_DAYS": 3,
+    "DEBT_ADD_MIN": 30,
+    # 시연용 /dev/* API (앱의 '테스트' 카드·sleepai 명령이 씀). 설계서상 실제 보드에는 없으므로 --dev 로만 켬
+    "DEV_API": False,
+    # 저장
+    "KEEP_DAYS": 90,
+    # 설치 보정 (key는 앱·가짜 서버와 같게, 시간은 설계서 1분·1분·2분)
+    "CALIB_STEPS": [("empty_bed", 60, "침대를 비우고 주변에서 비켜서 주세요"),
+                    ("presence", 60, "평소처럼 누워 주세요"),
+                    ("still", 120, "가만히 누워 있어 주세요")],
+    "CALIB_MAX_DISTANCE_M": 1.5,
+    "CALIB_MIN_BREATH_RATIO": 0.8,
+}
+TZ = ZoneInfo(CFG["TIMEZONE"])
+DEFAULT_SETTINGS = {"goal_minutes": 420, "alarm_enabled": True, "wake_earliest": "06:30", "wake_latest": "07:00"}
+EPOCH = 30
+
+
+def iso(t):
+    """초(유닉스 시각) → API 시각 문자열 (UTC, 가짜 서버와 같은 형식)"""
+    if t is None:
+        return None
+    return datetime.fromtimestamp(t, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def parse_iso(s):
+    return datetime.strptime(s, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+
+
+def local(t):
+    return datetime.fromtimestamp(t, TZ)
+
+
+def time_synced():
+    """파이: NTP 동기 여부 / 그 밖: 연도로 대략 판단"""
+    try:
+        out = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
+                             capture_output=True, text=True, timeout=2).stdout.strip()
+        if out in ("yes", "no"):
+            return out == "yes"
+    except Exception:
+        pass
+    return datetime.now().year >= 2025
+
+
+def board_model():
+    try:
+        with open("/proc/device-tree/model") as f:
+            return f.read().strip("\x00\n ")
+    except OSError:
+        return f"{os.name} ({HOST})"
+
+
+class ApiError(Exception):
+    """앱이 detail 문구를 그대로 보여 준다 (가짜 서버의 HTTPException과 같은 모양)"""
+
+    def __init__(self, code, detail):
+        super().__init__(detail)
+        self.code, self.detail = code, detail
+
+
+# ====================================================================== 2. 저장 (SQLite)
+class Store:
+    VERSION = 2
+    SCHEMA = """
+    CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE IF NOT EXISTS token (hash TEXT PRIMARY KEY, client TEXT, created TEXT, revoked TEXT);
+    CREATE TABLE IF NOT EXISTS session (
+        id TEXT PRIMARY KEY, bed_in_at TEXT, sleep_onset_at TEXT, end_at TEXT, end_reason TEXT,
+        goal_minutes INTEGER, alarm TEXT, open INTEGER);
+    CREATE TABLE IF NOT EXISTS epoch (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, t TEXT, label TEXT, p_sleep REAL, model TEXT);
+    CREATE INDEX IF NOT EXISTS epoch_s ON epoch(session_id, t);
+    CREATE TABLE IF NOT EXISTS event (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT, type TEXT, payload TEXT);
+    CREATE TABLE IF NOT EXISTS alarm_schedule (
+        id TEXT PRIMARY KEY, earliest TEXT, latest TEXT, status TEXT, fired_at TEXT, reason TEXT);   -- id = 최종 기상 시각
+    CREATE TABLE IF NOT EXISTS calibration (
+        id TEXT PRIMARY KEY, completed_at TEXT, status TEXT, install TEXT, result TEXT, active INTEGER);
+    """
+
+    def __init__(self, path):
+        if os.path.exists(path):                        # 예전 형식 DB는 지우지 않고 이름만 바꿔 둠
+            old = sqlite3.connect(path)
+            ver = old.execute("PRAGMA user_version").fetchone()[0]
+            has_tables = old.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='table'").fetchone()[0]
+            old.close()
+            if has_tables and ver != self.VERSION:
+                backup = f"{path}.old-{int(time.time())}"
+                os.replace(path, backup)
+                for ext in ("-wal", "-shm"):
+                    if os.path.exists(path + ext):
+                        os.replace(path + ext, backup + ext)
+                print(f"예전 형식 DB → {backup} 로 옮기고 새로 만듦")
+        self.lock = threading.RLock()
+        self.db = sqlite3.connect(path, check_same_thread=False)
+        self.db.row_factory = sqlite3.Row
+        self.db.execute("PRAGMA journal_mode=WAL")      # 쓰는 중에도 읽기 가능, 전원 대비
+        self.db.executescript(self.SCHEMA)
+        self.db.execute(f"PRAGMA user_version={self.VERSION}")
+        self.db.commit()
+
+    def q(self, sql, args=(), one=False):
+        with self.lock:
+            cur = self.db.execute(sql, args)
+            self.db.commit()
+            rows = [dict(r) for r in cur.fetchall()]
+            return (rows[0] if rows else None) if one else rows
+
+    def tx(self, statements):
+        """여러 쓰기를 한 트랜잭션으로 (알람: 일정 상태 + 이벤트를 함께, 설계서 7.1)"""
+        with self.lock:
+            with self.db:
+                return [self.db.execute(sql, args).lastrowid for sql, args in statements]
+
+    def add_event(self, t, kind, payload=None):
+        return self.tx([event_sql(t, kind, payload)])[0]
+
+    # ---- 설정
+    def settings(self):
+        row = self.q("SELECT value FROM setting WHERE key = 'user'", one=True)
+        return dict(DEFAULT_SETTINGS, **(json.loads(row["value"]) if row else {}))
+
+    def save_settings(self, s):
+        self.q("INSERT OR REPLACE INTO setting (key, value) VALUES ('user', ?)", (json.dumps(s),))
+
+    def cleanup(self, now):
+        cut = iso(now - CFG["KEEP_DAYS"] * 86400)
+        old = [r["id"] for r in self.q("SELECT id FROM session WHERE open = 0 AND end_at < ?", (cut,))]
+        for sid in old:
+            self.q("DELETE FROM epoch WHERE session_id = ?", (sid,))
+            self.q("DELETE FROM session WHERE id = ?", (sid,))
+        self.q("DELETE FROM event WHERE at < ?", (cut,))
+        self.q("DELETE FROM alarm_schedule WHERE latest < ? AND status != 'pending'", (cut,))
+
+
+def event_sql(t, kind, payload=None):
+    return ("INSERT INTO event (at, type, payload) VALUES (?,?,?)",
+            (iso(t), kind, json.dumps(payload or {}, ensure_ascii=False)))
+
+
+# ====================================================================== 3. 설치 보정
+class Calibration:
+    """빈 침대 → 누움 → 안정 (설계서 8장). 단계마다 정해진 시간 동안 재보고 통과 기준을 확인.
+    통과한 보정만 저장하고, 실패·취소하면 이전 보정을 그대로 둔다."""
+
+    def __init__(self, store):
+        self.store = store
+        self.status = "idle"            # idle / running / passed / failed / cancelled
+        self.reason = None
+        self.step = 0
+        self.elapsed = 0
+        self.install = None
+
+    def start(self, install):
+        self.status, self.reason, self.install = "running", None, install
+        self.step, self.elapsed = 0, 0
+        self.data = {"present": [], "distance": [], "act": [], "breath": []}
+        self.results = {}
+
+    def cancel(self):
+        if self.status == "running":
+            self.status = "cancelled"
+
+    def active_profile(self):
+        row = self.store.q("SELECT id, completed_at FROM calibration WHERE active = 1 "
+                           "ORDER BY completed_at DESC LIMIT 1", one=True)
+        return row
+
+    def view(self):
+        """앱 types.ts Calibration 형식"""
+        steps = CFG["CALIB_STEPS"]
+        total = sum(sec for _, sec, _ in steps)
+        done = sum(sec for _, sec, _ in steps[:self.step]) + self.elapsed
+        out = {"status": self.status, "active_profile": self.active_profile(),
+               "steps": [{"key": k, "guide": g} for k, _, g in steps],
+               "step_index": self.step if self.status == "running" else None,
+               "progress": 1.0 if self.status == "passed" else
+                           (round(done / total, 3) if self.status == "running" else 0.0)}
+        if self.reason:
+            out["reason"] = self.reason     # 실패 이유 (앱이 아직 표시하지 않는 추가 필드)
+        return out
+
+    def on_second(self, t, present, distance, act, breath_ok):
+        if self.status != "running":
+            return
+        for k, v in (("present", present), ("distance", distance), ("act", act), ("breath", breath_ok)):
+            self.data[k].append(v)
+        self.elapsed += 1
+        name, sec, _ = CFG["CALIB_STEPS"][self.step]
+        if self.elapsed < sec:
+            return
+        ok, info = self._check(name)
+        self.results[name] = info
+        if not ok:
+            self.status, self.reason = "failed", info.get("reason")
+            return
+        self.step, self.elapsed = self.step + 1, 0
+        self.data = {k: [] for k in self.data}
+        if self.step >= len(CFG["CALIB_STEPS"]):
+            self.step = len(CFG["CALIB_STEPS"]) - 1
+            self.elapsed = CFG["CALIB_STEPS"][-1][1]
+            self.status = "passed"
+            pid = f"cal-{int(t)}"
+            self.store.tx([("UPDATE calibration SET active = 0", ()),
+                           ("INSERT INTO calibration (id, completed_at, status, install, result, active) "
+                            "VALUES (?,?,?,?,?,1)", (pid, iso(t), "passed", json.dumps(self.install),
+                                                     json.dumps(self.results, ensure_ascii=False)))])
+
+    def _check(self, name):
+        pres = [p for p in self.data["present"] if p is not None]
+        ratio = sum(pres) / len(pres) if pres else 0
+        acts = [a for a in self.data["act"] if a is not None]
+        med = float(np.median(acts)) if acts else None
+        if name == "empty_bed":
+            ok = ratio <= 0.1
+            return ok, {"present_ratio": round(ratio, 2), "noise": med,
+                        "reason": None if ok else "빈 침대인데 사람이 감지됐어요 (주변 사람·반려동물·선풍기 확인)"}
+        if name == "presence":
+            dist = [d for d in self.data["distance"] if d is not None]
+            d = float(np.median(dist)) if dist else None
+            ok = ratio >= 0.9 and (d is None or d <= CFG["CALIB_MAX_DISTANCE_M"])
+            return ok, {"present_ratio": round(ratio, 2), "distance_m": d,
+                        "reason": None if ok else "사람이 잘 감지되지 않거나 너무 멀어요 (센서를 침대 쪽으로, 각도 조정)"}
+        breath = [b for b in self.data["breath"] if b is not None]
+        b_ratio = sum(breath) / len(breath) if breath else 0
+        noise = self.results.get("empty_bed", {}).get("noise")
+        ok = ratio >= 0.9 and b_ratio >= CFG["CALIB_MIN_BREATH_RATIO"] and (noise is None or (med or 0) > noise)
+        return ok, {"present_ratio": round(ratio, 2), "breath_ratio": round(b_ratio, 2), "still_ref": med,
+                    "reason": None if ok else "호흡이 충분히 측정되지 않았어요 (거리 줄이기, 이불·장애물 확인)"}
+
+
+# ====================================================================== 4. 세션 · 알람 · 코칭
+class Sessions:
+    """설계서 6장. 침대에 들어오면 세션을 열고, 입면을 확정하고, 오래 비우거나 사용자가 끝내면 닫는다.
+    입면이 확정되지 않은 세션은 저장하지 않는다. 시간은 30초 판정의 시작·끝 시각 차이로 더하고,
+    30초보다 긴 빈틈은 '판정 없음'으로 센다."""
+
+    def __init__(self, store):
+        self.store = store
+        row = store.q("SELECT * FROM session WHERE open = 1 ORDER BY bed_in_at DESC LIMIT 1", one=True)
+        self.open = row                     # 재시작해도 열린 세션을 이어 감
+        self.away_since = None
+        self.last_end = None
+
+    # ---- 열고 닫기
+    def start(self, t):
+        if self.open:
+            return
+        sid = local(t).strftime("s%Y%m%d-%H%M%S")
+        goal = self.store.settings()["goal_minutes"]
+        self.store.q("INSERT INTO session (id, bed_in_at, goal_minutes, open) VALUES (?,?,?,1)", (sid, iso(t), goal))
+        self.open = self.store.q("SELECT * FROM session WHERE id = ?", (sid,), one=True)
+
+    def onset(self, onset_t):
+        if self.open and not self.open["sleep_onset_at"]:
+            self.store.q("UPDATE session SET sleep_onset_at = ? WHERE id = ?", (iso(onset_t), self.open["id"]))
+            self.open["sleep_onset_at"] = iso(onset_t)
+
+    def add_epoch(self, t_start, label, p_sleep, model):
+        if self.open:
+            self.store.q("INSERT INTO epoch (session_id, t, label, p_sleep, model) VALUES (?,?,?,?,?)",
+                         (self.open["id"], iso(t_start), label,
+                          None if p_sleep is None or np.isnan(p_sleep) else round(float(p_sleep), 4), model))
+
+    def end(self, t_end, reason, now):
+        """세션 닫기 → (session_end 이벤트 내용) 또는 None(입면 전이라 저장 안 함)"""
+        if not self.open:
+            return None
+        sid = self.open["id"]
+        self.last_end = t_end
+        if not self.open["sleep_onset_at"]:
+            self.store.tx([("DELETE FROM epoch WHERE session_id = ?", (sid,)),
+                           ("DELETE FROM session WHERE id = ?", (sid,))])
+            self.open = None
+            return None
+        self.store.tx([("DELETE FROM epoch WHERE session_id = ? AND t >= ?", (sid, iso(t_end))),
+                       ("UPDATE session SET end_at = ?, end_reason = ?, open = 0 WHERE id = ?",
+                        (iso(t_end), reason, sid))])
+        self.open = None
+        s = self.summary(sid)
+        return {"reason": reason, "sleep_minutes": s["sleep_minutes"], "session_id": sid}
+
+    # ---- 집계
+    def _epochs(self, sid):
+        return self.store.q("SELECT t, label, p_sleep FROM epoch WHERE session_id = ? ORDER BY t", (sid,))
+
+    def summary(self, sid, now=None, with_epochs=False):
+        """앱 types.ts SessionSummary / SessionDetail 형식"""
+        s = self.store.q("SELECT * FROM session WHERE id = ?", (sid,), one=True)
+        if not s:
+            return None
+        eps = self._epochs(sid)
+        onset = parse_iso(s["sleep_onset_at"]) if s["sleep_onset_at"] else None
+        end = parse_iso(s["end_at"]) if s["end_at"] else (now or time.time())
+        mins = {"sleep": 0.0, "wake": 0.0, "away": 0.0}
+        runs = []                                      # 입면 뒤 (라벨, 시작, 끝)
+        last_sleep_end = None
+        for e in eps:
+            a = parse_iso(e["t"])
+            b = min(a + EPOCH, end)
+            if onset is None or b <= onset:
+                continue
+            a = max(a, onset)
+            mins[e["label"]] += (b - a) / 60
+            if e["label"] == "sleep":
+                last_sleep_end = b
+            if runs and runs[-1][0] == e["label"] and a - runs[-1][2] <= 1:
+                runs[-1][2] = b
+            else:
+                runs.append([e["label"], a, b])
+        span = (end - onset) / 60 if onset else 0.0
+        none_min = max(0.0, span - sum(mins.values()))
+        # 중간 각성: 입면 뒤 처음과 마지막 수면 사이의 깸·부재 묶음 (판정 없음은 세지 않음)
+        sleep_idx = [i for i, r in enumerate(runs) if r[0] == "sleep"]
+        mid = [r for r in runs[sleep_idx[0]:sleep_idx[-1]] if r[0] != "sleep"] if sleep_idx else []
+        mid_count, prev = 0, None
+        for r in mid:
+            if prev is None or r[1] - prev > 1:
+                mid_count += 1
+            prev = r[2]
+        on_h = local(onset).hour if onset else None
+        alarm = json.loads(s["alarm"]) if s["alarm"] else None
+        out = {
+            "id": sid,
+            "nap": bool(on_h is not None and CFG["NAP_HOURS"][0] <= on_h < CFG["NAP_HOURS"][1]),
+            "date": local(end).date().isoformat(),          # 끝난 날짜(현지)에 귀속
+            "bed_in_at": s["bed_in_at"],
+            "sleep_onset_at": s["sleep_onset_at"],
+            "wake_at": iso(last_sleep_end) if last_sleep_end else None,
+            "end_at": s["end_at"],
+            "end_reason": s["end_reason"],
+            "goal_minutes": s["goal_minutes"],
+            "sleep_minutes": round(mins["sleep"]),
+            "wake_minutes": round(mins["wake"]),
+            "away_minutes": round(mins["away"]),
+            "none_minutes": round(none_min),
+            "none_ratio": round(none_min / span, 3) if span else 0,
+            "mid_wake_count": mid_count,
+            "mid_wake_minutes": round(sum(r[2] - r[1] for r in mid) / 60),
+            "alarm": alarm,
+        }
+        if with_epochs:
+            out["epochs"] = self._fill_gaps(eps, parse_iso(s["bed_in_at"]), end)
+        return out
+
+    @staticmethod
+    def _fill_gaps(eps, start, end):
+        """저장하지 않은 '판정 없음' 구간을 30초 칸으로 채워서 내려 줌 (설계서 4장 SessionDetail [확인 필요]의 'API가 만들어 주기' 안)"""
+        out, cur = [], start
+        for e in eps:
+            a = parse_iso(e["t"])
+            if a >= end:
+                break
+            while a - cur >= EPOCH:
+                out.append({"t": iso(cur), "label": "none", "sleep_probability": None})
+                cur += EPOCH
+            out.append({"t": e["t"], "label": e["label"], "sleep_probability": e["p_sleep"]})
+            cur = a + EPOCH
+        while end - cur >= EPOCH:
+            out.append({"t": iso(cur), "label": "none", "sleep_probability": None})
+            cur += EPOCH
+        return out
+
+    def accumulated(self, now):
+        if not self.open or not self.open["sleep_onset_at"]:
+            return 0
+        return self.summary(self.open["id"], now)["sleep_minutes"]
+
+    def days(self, n, now, include_today=True):
+        """앱 types.ts DaySummary 목록 (오래된 날 → 최근)"""
+        today = local(now).date()
+        last = today if include_today else today - timedelta(days=1)
+        first = last - timedelta(days=n - 1)
+        lo = iso(datetime.combine(first, datetime.min.time(), TZ).timestamp())
+        rows = self.store.q("SELECT id FROM session WHERE open = 0 AND end_at >= ? ORDER BY bed_in_at", (lo,))
+        sums = [self.summary(r["id"]) for r in rows]
+        goal = self.store.settings()["goal_minutes"]
+        out = []
+        for i in range(n):
+            d = (first + timedelta(days=i)).isoformat()
+            ss = [s for s in sums if s["date"] == d]
+            out.append({
+                "date": d,
+                "total_sleep_minutes": sum(s["sleep_minutes"] for s in ss) if ss else None,   # 기록 없는 날은 null
+                "nap_minutes": sum(s["sleep_minutes"] for s in ss if s["nap"]),
+                "goal_minutes": ss[0]["goal_minutes"] if ss else goal,
+                "sessions": ss,
+            })
+        return out
+
+    def sleep_debt(self, now):
+        """설계서 9장. 최근 7개 완료 일자(오늘 제외) 중 유효일의 부족분 합"""
+        days = self.days(7, now, include_today=False)
+        settings = self.store.settings()
+        valid = []
+        for d in days:
+            if d["total_sleep_minutes"] is None:
+                continue
+            span = sum(s["sleep_minutes"] + s["wake_minutes"] + s["away_minutes"] + s["none_minutes"] for s in d["sessions"])
+            none = sum(s["none_minutes"] for s in d["sessions"])
+            if span and none / span <= CFG["VALID_DAY_MAX_NONE"]:
+                valid.append(d)
+        base = {"period": {"from": days[0]["date"], "to": days[-1]["date"]},
+                "valid_days": len(valid), "total_days": len(days)}
+        if len(valid) < 3:
+            return dict(base, status="insufficient", debt_minutes=None, evidence_dates=[], suggestion=None)
+        short = [(d["date"], max(0, d["goal_minutes"] - d["total_sleep_minutes"])) for d in valid]
+        debt = sum(m for _, m in short)
+        valid_dates = {d["date"] for d in valid}
+        streak = []
+        for d in reversed(days):                       # 최근 날부터 목표 미달이 이어진 날
+            if d["date"] in valid_dates and d["total_sleep_minutes"] < d["goal_minutes"]:
+                streak.append(d["date"])
+            else:
+                break
+        streak.reverse()
+        if debt <= CFG["DEBT_MET_MIN"]:
+            return dict(base, status="met", debt_minutes=debt, evidence_dates=[], suggestion=None)
+        if len(streak) >= CFG["DEBT_STREAK_DAYS"]:
+            new_goal = settings["goal_minutes"] + CFG["DEBT_ADD_MIN"]
+            lh, lm = map(int, settings["wake_latest"].split(":"))
+            bedtime = (datetime(2000, 1, 2, lh, lm) - timedelta(minutes=new_goal)).strftime("%H:%M")
+            return dict(base, status="persistent", debt_minutes=debt, evidence_dates=streak,
+                        suggestion={"add_minutes": CFG["DEBT_ADD_MIN"], "new_goal_minutes": new_goal,
+                                    "recommended_bedtime": bedtime})
+        return dict(base, status="temporary", debt_minutes=debt,
+                    evidence_dates=[d for d, m in short if m > 0], suggestion=None)
+
+
+def alarm_window(settings, now):
+    """다음 기상 구간 (오늘 최종 기상 시각이 지났으면 내일). (일정 키, 가장 이른, 최종)
+    일정 키 = 최종 기상 시각 → 설정을 바꿔 구간이 달라지면 새 일정으로 봄"""
+    n = local(now)
+    eh, em = map(int, settings["wake_earliest"].split(":"))
+    lh, lm = map(int, settings["wake_latest"].split(":"))
+    latest = n.replace(hour=lh, minute=lm, second=0, microsecond=0)
+    grace = timedelta(minutes=CFG["ALARM_LATE_GRACE_MIN"])
+    if latest + grace <= n:
+        latest += timedelta(days=1)
+    earliest = latest.replace(hour=eh, minute=em)
+    return iso(latest.timestamp()), earliest.timestamp(), latest.timestamp()
+
+
+# ====================================================================== 5. 입력
+# 모든 입력은 1초마다 (위상값들, 재실, 거리, 호흡 측정됨, 센서 정상, 대본상 잠) 을 내보냄
+class SerialSource:
+    """예전 MR60 센서 (mr60_reader.py는 ar/ 폴더로 옮김)"""
+
+    def __init__(self, port="/dev/serial0", baud=115200):
+        import serial
+        from ar.mr60_reader import FrameParser, decode
+        self.ser = serial.Serial(port, baud, timeout=0.1)
+        self.parser, self.decode = FrameParser(), decode
+        self.sfreq = None                     # 처음 몇 초 동안 위상 프레임 수로 확인
+        self.last_rx = time.time()
+
+    def seconds(self):
+        present = distance = breath = None
+        while True:
+            t_end = time.time() + 1
+            phase = []
+            while time.time() < t_end:
+                for b in self.ser.read(256):
+                    for ftype, payload in self.parser.feed(b):
+                        v = self.decode(ftype, payload)
+                        self.last_rx = time.time()
+                        if "phase_total" in v:
+                            phase.append(v["phase_total"])
+                        if "present" in v:
+                            present = v["present"]
+                        if "distance" in v:
+                            distance = v["distance"]
+                        if "breath_rate" in v:
+                            breath = v["breath_rate"] is not None
+            ok = time.time() - self.last_rx < CFG["SENSOR_GAP_SEC"]
+            yield phase, present, distance, breath, ok, None
+
+
+class IWRFileSource:
+    """IWR 녹화 파일(팀원 CSV 형식)을 1초씩 흘려보냄 → 실시간과 같은 IWRTracker를 거침"""
+
+    def __init__(self, path):
+        from iwr_phase import IWRTracker, load_csv
+        self.z, self.sfreq = load_csv(path)
+        self.tracker = IWRTracker(self.sfreq)
+
+    def seconds(self):
+        n = int(round(self.sfreq))
+        for i in range(0, len(self.z) - n + 1, n):
+            phase, present, distance, breath_ok = self.tracker.push_second(self.z[i:i + n])
+            yield phase, present, distance, breath_ok, True, None
+
+
+class IWRSource:
+    """IWR 센서에서 바로 읽기. iwr_reader.py가 1초마다 (프레임 수, 128, 8) 복소수를 주면 됨"""
+
+    def __init__(self, cli=None, data=None, cfg="iwr_sleep_20hz.cfg"):
+        from iwr_phase import IWRTracker
+        from iwr_reader import IWRReader
+        self.reader = IWRReader(cli, data, cfg)
+        if self.reader.errors:
+            print(f"주의: 설정 중 {len(self.reader.errors)}줄이 Done이 아니었어요 (python iwr_reader.py --test 로 확인)")
+        self.sfreq = self.reader.sfreq
+        self.tracker = IWRTracker(self.sfreq)
+
+    def seconds(self):
+        for frames, ok in self.reader.seconds():          # ok: 이번 1초에 프레임이 제대로 왔는지
+            if not ok or len(frames) == 0:
+                yield [], None, None, None, False, None
+                continue
+            phase, present, distance, breath_ok = self.tracker.push_second(frames)
+            yield phase, present, distance, breath_ok, True, None
+
+
+class ReplaySource:
+    """replay_test.py --save 로 만든 파일 (공개 데이터 한 사람의 위상 한 줄)"""
+
+    def __init__(self, path):
+        z = np.load(path)
+        self.phase, self.sfreq = z["phase"], float(z["sfreq"])
+        self.truth = z["truth"] if "truth" in z else None
+
+    def seconds(self):
+        sec = int(self.sfreq)
+        for i in range(0, len(self.phase) - sec + 1, sec):
+            truth = None if self.truth is None else int(self.truth[i // int(30 * self.sfreq)])
+            yield list(self.phase[i:i + sec]), True, 0.8, True, True, truth
+
+
+class FakeSource:
+    """가짜 밤 (앱 개발용). 대본: 부재 → 누움 → 잠 → 뒤척임 → 잠 → 화장실 → 잠 → 기상 → 이탈"""
+    SCRIPT = [("away", 2), ("awake", 12), ("sleep", 40), ("toss", 0.15), ("sleep", 20),
+              ("away", 3), ("awake", 4), ("sleep", 30), ("awake", 6), ("away", 5)]
+
+    def __init__(self, sfreq=50.0, seed=0):
+        self.sfreq = sfreq
+        self.rng = random.Random(seed)
+
+    def seconds(self):
+        n = int(self.sfreq)
+        t = 0.0
+        for kind, minutes in self.SCRIPT:
+            for _ in range(int(minutes * 60)):
+                vals = []
+                rate = 0.25 if kind == "sleep" else 0.28 + 0.03 * self.rng.uniform(-1, 1)
+                big = kind == "toss" or (kind == "awake" and self.rng.random() < 0.15)
+                for k in range(n):
+                    x = t + k / self.sfreq
+                    v = 0.0 if kind == "away" else 0.4 * math.sin(2 * math.pi * rate * x)
+                    v += self.rng.gauss(0, 0.02) + (self.rng.gauss(0, 0.6) if big else 0)
+                    vals.append(v)
+                t += 1
+                yield (vals, kind != "away", None if kind == "away" else 0.8,
+                       kind != "away" and not big, True, int(kind == "sleep"))
+
+
+# ====================================================================== 6. 보드
+class Board:
+    """1초마다 센서 값을 받아 현재 상태·30초 판정·세션·알람·보정을 진행"""
+
+    def __init__(self, store, model_prefix, sfreq, scripted=False, transform=None):
+        self.store, self.scripted = store, scripted
+        self.engine = SleepEngine(model_prefix, sfreq=sfreq, transform=transform)
+        self.act_scale = getattr(self.engine.transform, "scale", 1.0)   # 엔진이 변환된 신호를 쓰면 1초 움직임도 같은 크기로 맞춤 (IWR 위상으로 학습한 모델은 엔진이 변환을 끔)
+        self.model_name = os.path.basename(model_prefix)
+        self.state = StateMachine(self._on_state, CFG)
+        self.calib = Calibration(store)
+        self.sessions = Sessions(store)
+        self.settings = store.settings()
+        self.lock = threading.RLock()
+        self.now = time.time()                # 가상 시계 (재생·가짜 밤은 빨리 흐름)
+        self.last_rx = None
+        self.sensor_ok = True
+        self.last_p = None
+        self.acc = self.sessions.accumulated(self.now)
+        self.big_seconds = []
+        self.truth_buf = []
+        self.away_acc = 0
+        self.synced, self._synced_at = time_synced(), 0
+        self.away_since = None
+        self.dev_hold = False                 # /dev/state로 상태를 정하면 센서로 바꾸지 않음 (시연용)
+        self.dev_synced = None                # /dev/flags로 시각 동기 표시를 강제
+
+    # ---------------------------------------------- 상태 바뀜 → 세션·이벤트
+    def _on_state(self, kind, t, data):
+        old, new = data["from"], data["to"]
+        stmts = [event_sql(t, "state_changed", {"from": old, "to": new})]
+        if new == "IN_BED_AWAKE" and old in ("AWAY", "SENSOR_ERROR") and not self.sessions.open:
+            last = self.sessions.last_end
+            if last is None or t - last > CFG["NEW_NIGHT_HOURS"] * 3600:
+                self.engine.reset()                     # 새 밤 → '평소 대비' 보정을 처음부터
+            self.sessions.start(t)
+        if kind == "SLEEP_ONSET" or (new == "ASLEEP" and "onset_time" in data):
+            onset_t = data.get("onset_time", t)
+            if not self.sessions.open:                  # '지금 수면 종료' 뒤 다시 잠든 경우
+                self.sessions.start(onset_t)
+            if not self.sessions.open["sleep_onset_at"]:    # 입면 확정은 세션마다 한 번 (중간에 깼다 다시 잠들면 state_changed만)
+                self.sessions.onset(onset_t)
+                stmts.append(event_sql(t, "sleep_onset", {"onset_at": iso(onset_t),
+                                                          "session_id": self.sessions.open["id"]}))
+            self.acc = self.sessions.accumulated(t)
+        if old == "ASLEEP" and new in ("IN_BED_AWAKE", "AWAY"):
+            stmts.append(event_sql(t, "wake", {"reason": data.get("reason")}))
+        self.away_since = t if new == "AWAY" else None
+        self.store.tx(stmts)
+
+    def _end_session(self, t_end, reason, now):
+        payload = self.sessions.end(t_end, reason, now)
+        self.acc = 0
+        if payload:
+            self.store.add_event(now, "session_end", payload)
+        return payload
+
+    # ---------------------------------------------- 1초마다
+    def second(self, t, phase, present, distance, breath_ok, sensor_ok, truth=None):
+        with self.lock:
+            self.now = t
+            self.sensor_ok = sensor_ok
+            if sensor_ok:
+                self.last_rx = t
+            arr = np.asarray(phase, dtype=float)
+            act = float(np.nanmean(np.abs(np.diff(arr)))) if len(arr) > 1 else None
+            ref = self.engine.move_ref()
+            big = bool(act is not None and ref and act * self.act_scale > ref * CFG["BIG_MOVE_RATIO"])
+            self.big_seconds = (self.big_seconds + [int(big)])[-60:]
+            if not self.dev_hold:
+                self.state.on_second(t, present, big, sensor_ok)
+            self.calib.on_second(t, present, distance, act, breath_ok)
+
+            if truth is not None:
+                self.truth_buf = (self.truth_buf + [truth])[-60:]
+            if sensor_ok and present is not False:
+                for r in self.engine.feed(phase):
+                    asleep = r.asleep
+                    if self.scripted and self.truth_buf:     # 가짜 밤: 대본대로 판단 (모델 대신)
+                        asleep = int(sum(self.truth_buf[-30:]) * 2 > len(self.truth_buf[-30:]))
+                    t_start = t + 1 - EPOCH
+                    if not self.dev_hold:
+                        self.state.on_epoch(t_start, asleep)
+                    self.last_p = None if np.isnan(r.p_sleep) else float(r.p_sleep)
+                    if asleep != -1 and self.state.state != "SENSOR_ERROR":   # 판정 없음은 저장하지 않음
+                        self.sessions.add_epoch(t_start, "sleep" if asleep == 1 else "wake",
+                                                r.p_sleep, self.model_name)
+                        self.acc = self.sessions.accumulated(t)
+
+            # 세션 중 침대를 비우면 30초마다 '부재' 칸, 오래 비우면 세션 종료
+            if self.sessions.open and self.state.state == "AWAY":
+                self.away_acc += 1
+                if self.away_acc >= EPOCH:
+                    self.sessions.add_epoch(t + 1 - EPOCH, "away", None, self.model_name)
+                    self.away_acc = 0
+                if self.away_since and t - self.away_since >= CFG["SESSION_AWAY_END_MIN"] * 60:
+                    self._end_session(self.away_since, "away_timeout", t)
+            else:
+                self.away_acc = 0
+
+            if t - self._synced_at > 60:
+                self.synced, self._synced_at = time_synced(), t
+            if self.dev_synced is not None:
+                self.synced = self.dev_synced
+            self._check_alarm(t)
+
+    # ---------------------------------------------- 알람 (설계서 7.1)
+    def _check_alarm(self, t):
+        s = self.settings
+        if not s["alarm_enabled"] or not self.synced:          # 시각 동기 전에는 판단 보류
+            return
+        s_open = self.sessions.open
+        if not s_open or not s_open["sleep_onset_at"]:
+            return
+        day, earliest, latest = alarm_window(s, t)
+        if t < earliest:
+            return
+        row = self.store.q("SELECT status FROM alarm_schedule WHERE id = ?", (day,), one=True)
+        if row and row["status"] != "pending":
+            return
+        if self.acc >= s["goal_minutes"] and t < latest:
+            reason = "goal_met"
+        elif t >= latest:
+            reason = "deadline"
+        else:
+            return
+        alarm = {"fired_at": iso(t), "reason": reason, "accumulated_sleep_minutes": self.acc}
+        self.store.tx([
+            ("INSERT OR REPLACE INTO alarm_schedule (id, earliest, latest, status, fired_at, reason) "
+             "VALUES (?,?,?,?,?,?)", (day, iso(earliest), iso(latest), "fired", iso(t), reason)),
+            ("UPDATE session SET alarm = ? WHERE id = ?", (json.dumps(alarm), s_open["id"])),
+            event_sql(t, "alarm", {"reason": reason, "accumulated_sleep_minutes": self.acc}),
+        ])
+
+    def next_alarm(self):
+        s = self.settings
+        if not s["alarm_enabled"]:
+            return None
+        day, earliest, latest = alarm_window(s, self.now)
+        row = self.store.q("SELECT status FROM alarm_schedule WHERE id = ?", (day,), one=True)
+        return {"earliest": iso(earliest), "latest": iso(latest), "status": row["status"] if row else "pending"}
+
+    # ---------------------------------------------- API용
+    def status(self, smartthings_connected):
+        with self.lock:
+            st = self.state.state
+            in_bed = st in ("IN_BED_AWAKE", "ASLEEP")
+            prof = self.calib.active_profile()
+            return {
+                "state": st,
+                "sleep_probability": round(self.last_p, 2) if in_bed and self.last_p is not None else None,
+                "recent_movement": (round(sum(self.big_seconds) / max(len(self.big_seconds), 1), 2) if in_bed
+                                    else (0.0 if st == "AWAY" else None)),     # 최근 1분 중 크게 움직인 비율
+                "sensor": {"ok": st != "SENSOR_ERROR" and self.sensor_ok, "last_received_at": iso(self.last_rx)},
+                "session_active": bool(self.sessions.open),
+                "accumulated_sleep_minutes": self.acc if self.sessions.open else 0,
+                "goal_minutes": self.settings["goal_minutes"],
+                "next_alarm": self.next_alarm(),
+                "time_synced": self.synced,
+                "smartthings_connected": smartthings_connected,
+                "calibration": {"has_profile": prof is not None,
+                                "completed_at": prof["completed_at"] if prof else None},
+            }
+
+    # ---------------------------------------------- 시연용 (--dev)
+    def dev_state(self, new):
+        with self.lock:
+            if new not in LABELS:
+                raise ApiError(400, "알 수 없는 상태")
+            self.dev_hold = True
+            if new == self.state.state:
+                return
+            self.state.sleep_epochs = []
+            self.state._go(new, self.now, **({"onset_time": self.now} if new == "ASLEEP" else {}))
+
+    def dev_alarm(self, reason):
+        with self.lock:
+            if reason not in ("goal_met", "deadline"):
+                raise ApiError(400, "reason은 goal_met 또는 deadline 입니다")
+            payload = {"reason": reason, "accumulated_sleep_minutes": self.acc}
+            seq = self.store.add_event(self.now, "alarm", payload)
+            return {"seq": seq, "type": "alarm", "at": iso(self.now), "payload": payload}
+
+    def end_now(self):
+        with self.lock:
+            if not self.sessions.open:
+                raise ApiError(409, "진행 중인 세션이 없습니다")
+            t = self.now
+            if self.state.state == "ASLEEP":                 # 사용자가 깼다고 알려 줌
+                self.state.sleep_epochs = []
+                self.state._go("IN_BED_AWAKE", t, reason="user_end")
+            payload = self._end_session(t, "user_end", t)
+            return {"ended": True, "reason": "user_end", "sleep_minutes": payload["sleep_minutes"] if payload else 0}
+
+
+# ====================================================================== 7. API
+def _hhmm(v):
+    try:
+        h, m = v.split(":")
+        return len(m) == 2 and 0 <= int(h) < 24 and 0 <= int(m) < 60
+    except (AttributeError, ValueError):
+        return False
+
+
+def make_handler(board, store, info):
+    seen = {}                       # client → 마지막으로 인증된 요청 시각 (SmartThings 연동 표시용)
+    fails = {"n": 0, "until": 0.0}  # 페어링 코드 연속 실패
+
+    def token_hash(tok):
+        return hashlib.sha256(tok.encode()).hexdigest()
+
+    st_override = {"v": None}       # /dev/flags로 SmartThings 표시를 강제 (시연용)
+
+    def st_connected():
+        if st_override["v"] is not None:
+            return st_override["v"]
+        return time.time() - seen.get("smartthings", 0) <= CFG["SMARTTHINGS_SEEN_SEC"]
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):        # 요청마다 화면에 찍지 않음
+            pass
+
+        # ---------------- 공통
+        def _cors(self):
+            self.send_header("Access-Control-Allow-Origin", "*")            # 앱이 다른 주소(웹·Capacitor)에서 부름
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+            self.send_header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-API-Version")
+
+        def _send(self, code, body=None):
+            data = b"" if body is None else json.dumps(body, ensure_ascii=False).encode("utf-8")
+            self.send_response(code)
+            self._cors()
+            if body is not None:
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def _body(self):
+            n = int(self.headers.get("Content-Length") or 0)
+            if not n:
+                return {}
+            try:
+                b = json.loads(self.rfile.read(n))
+            except ValueError:
+                raise ApiError(400, "JSON 형식이 아닙니다")
+            if not isinstance(b, dict):
+                raise ApiError(400, "JSON 객체가 필요합니다")
+            return b
+
+        def _auth(self):
+            h = self.headers.get("Authorization", "")
+            if not h.startswith("Bearer "):
+                raise ApiError(401, "토큰이 필요합니다")
+            row = store.q("SELECT client FROM token WHERE hash = ? AND revoked IS NULL", (token_hash(h[7:]),), one=True)
+            if not row:
+                raise ApiError(401, "폐기되었거나 알 수 없는 토큰입니다")
+            seen[row["client"]] = time.time()
+            return h[7:], row["client"]
+
+        def _version(self):
+            v = self.headers.get("X-API-Version")
+            if v and v.split(".")[0] != info["api_version"].split(".")[0]:
+                raise ApiError(426, f"앱과 보드의 API 버전이 다릅니다 (보드 {info['api_version']})")
+
+        def _dispatch(self, method):
+            try:
+                self._version()
+                u = urlparse(self.path)
+                qs = {k: v[0] for k, v in parse_qs(u.query).items()}
+                code, body = self._route(method, u.path.rstrip("/") or "/", qs)
+                self._send(code, body)
+            except ApiError as e:
+                self._send(e.code, {"detail": e.detail})
+            except Exception as e:                                  # 서버는 멈추지 않게
+                self._send(500, {"detail": f"보드 내부 오류: {type(e).__name__}"})
+
+        def do_GET(self):
+            self._dispatch("GET")
+
+        def do_POST(self):
+            self._dispatch("POST")
+
+        def do_PUT(self):
+            self._dispatch("PUT")
+
+        def do_DELETE(self):
+            self._dispatch("DELETE")
+
+        def do_OPTIONS(self):                                       # 브라우저 사전 요청 (CORS)
+            self._send(204)
+
+        # ---------------- 경로
+        def _route(self, m, path, qs):
+            if (m, path) == ("GET", "/info"):                      # 토큰 없이 부를 수 있는 유일한 API
+                return 200, {k: v for k, v in info.items() if not k.startswith("_")}
+            if (m, path) == ("POST", "/pair"):
+                return 200, self._pair(self._body())
+            if path.startswith("/dev/"):
+                return self._dev(m, path)
+
+            tok, client = self._auth()
+            if (m, path) == ("DELETE", "/pair"):
+                store.q("UPDATE token SET revoked = ? WHERE hash = ?", (iso(time.time()), token_hash(tok)))
+                return 204, None
+            if (m, path) == ("GET", "/status"):
+                return 200, board.status(st_connected())
+            if path == "/settings":
+                if m == "GET":
+                    return 200, board.settings
+                if m == "PUT":
+                    return 200, self._settings(self._body())
+            if (m, path) == ("GET", "/sessions"):
+                try:
+                    days = max(1, min(int(qs.get("days", 7)), 90))
+                except ValueError:
+                    raise ApiError(400, "days는 숫자입니다")
+                return 200, {"days": board.sessions.days(days, board.now)}
+            if (m, path) == ("POST", "/sessions/current/end"):
+                return 200, board.end_now()
+            if m == "GET" and path.startswith("/sessions/"):
+                s = board.sessions.summary(path.split("/")[2], board.now, with_epochs=True)
+                if not s or not s["sleep_onset_at"]:
+                    raise ApiError(404, "세션이 없습니다")
+                return 200, s
+            if (m, path) == ("GET", "/sleep-debt"):
+                return 200, board.sessions.sleep_debt(board.now)
+            if (m, path) == ("GET", "/events"):
+                return 200, self._events(qs)
+            if path == "/calibration":
+                with board.lock:
+                    if m == "POST":
+                        if board.state.state == "SENSOR_ERROR":
+                            raise ApiError(503, "센서 이상으로 보정을 시작할 수 없습니다")
+                        b = self._body()
+                        install = {k: float(b.get(k, d)) for k, d in
+                                   (("height_m", 1.0), ("distance_m", 1.0), ("angle_deg", 45))}
+                        board.calib.start(install)
+                    elif m == "DELETE":
+                        board.calib.cancel()
+                    elif m != "GET":
+                        raise ApiError(404, "없는 경로입니다")
+                    return 200, board.calib.view()
+            raise ApiError(404, "없는 경로입니다")
+
+        def _dev(self, m, path):
+            """가짜 보드 서버의 시연용 API와 같은 동작. --dev 로 켰을 때만.
+            보드 자신(SSH로 접속해 sleepai 명령)에서 부르면 토큰 없이, 밖에서는 토큰 필요"""
+            if not CFG["DEV_API"]:
+                raise ApiError(404, "없는 경로입니다 (시연용 API는 --dev 로 켜야 해요)")
+            if self.client_address[0] not in ("127.0.0.1", "::1"):
+                self._auth()
+            if (m, path) == ("POST", "/dev/state"):
+                board.dev_state(self._body().get("state"))
+                return 200, {"state": board.state.state}
+            if (m, path) == ("POST", "/dev/alarm"):
+                return 200, board.dev_alarm(self._body().get("reason", "goal_met"))
+            if (m, path) == ("POST", "/dev/flags"):
+                b = self._body()
+                if b.get("time_synced") is not None:
+                    board.dev_synced = bool(b["time_synced"])
+                    board.synced = board.dev_synced
+                if b.get("smartthings_connected") is not None:
+                    st_override["v"] = bool(b["smartthings_connected"])
+                return 200, {"time_synced": board.synced, "smartthings_connected": st_connected()}
+            if (m, path) == ("POST", "/dev/smartthings-auto"):
+                st_override["v"] = None
+                return 200, {"smartthings_connected": st_connected()}
+            if (m, path) == ("POST", "/dev/revoke-tokens"):    # 앱 토큰만 폐기, SmartThings 허브 토큰은 남김
+                store.q("UPDATE token SET revoked = ? WHERE client = 'app' AND revoked IS NULL", (iso(time.time()),))
+                return 200, {"revoked": True}
+            if (m, path) == ("GET", "/dev/status"):
+                out = board.status(st_connected())
+                out["bed_in_at"] = board.sessions.open["bed_in_at"] if board.sessions.open else None
+                out["latest_seq"] = store.q("SELECT COALESCE(MAX(seq), 0) AS n FROM event", one=True)["n"]
+                return 200, out
+            if (m, path) == ("POST", "/dev/end"):
+                return 200, board.end_now()
+            raise ApiError(404, "없는 경로입니다")
+
+        def _pair(self, body):
+            client = body.get("client", "app")
+            if client not in ("app", "smartthings"):
+                raise ApiError(400, "client는 app 또는 smartthings 입니다")
+            code = body.get("code")
+            if CFG["REQUIRE_PAIR_CODE"] or code not in (None, ""):
+                now = time.time()
+                if now < fails["until"]:
+                    raise ApiError(401, f"코드를 여러 번 틀렸어요. {int(fails['until'] - now) + 1}초 뒤에 다시 해 주세요")
+                if str(code) != info["_pair_code"]:
+                    fails["n"] += 1
+                    if fails["n"] >= CFG["PAIR_MAX_FAIL"]:
+                        fails["n"], fails["until"] = 0, now + CFG["PAIR_LOCK_SEC"]
+                    raise ApiError(401, "페어링 코드가 맞지 않아요")
+                fails["n"] = 0
+            stmts = []
+            if client == "smartthings":       # 허브는 한 대만. 다시 페어링하면 이전 허브 토큰은 폐기
+                stmts.append(("UPDATE token SET revoked = ? WHERE client = 'smartthings' AND revoked IS NULL",
+                              (iso(time.time()),)))
+            tok = secrets.token_hex(16)
+            stmts.append(("INSERT INTO token (hash, client, created) VALUES (?,?,?)",
+                          (token_hash(tok), client, iso(time.time()))))
+            store.tx(stmts)
+            return {"token": tok, "device_id": info["device_id"]}
+
+        def _settings(self, body):
+            new = dict(board.settings)
+            for k in DEFAULT_SETTINGS:
+                if body.get(k) is not None:
+                    new[k] = body[k]
+            if not isinstance(new["goal_minutes"], int) or isinstance(new["goal_minutes"], bool) \
+                    or not 180 <= new["goal_minutes"] <= 720 or new["goal_minutes"] % 15:
+                raise ApiError(400, "목표 수면시간은 3~12시간 사이, 15분 단위여야 합니다")
+            if not isinstance(new["alarm_enabled"], bool):
+                raise ApiError(400, "alarm_enabled는 true/false 입니다")
+            if not (_hhmm(new["wake_earliest"]) and _hhmm(new["wake_latest"])):
+                raise ApiError(400, "시각 형식은 HH:MM 입니다")
+            if new["wake_earliest"].zfill(5) > new["wake_latest"].zfill(5):
+                raise ApiError(400, "가장 이른 기상 시각이 최종 기상 시각보다 늦습니다")
+            new["wake_earliest"], new["wake_latest"] = new["wake_earliest"].zfill(5), new["wake_latest"].zfill(5)
+            with board.lock:
+                store.save_settings(new)
+                board.settings = new
+            return new
+
+        def _events(self, qs):
+            latest = store.q("SELECT COALESCE(MAX(seq), 0) AS n FROM event", one=True)["n"]
+            if "after" not in qs:                 # after 없이 부르면 지난 이벤트는 건너뛰고 최신 순번만
+                return {"events": [], "latest_seq": latest}
+            try:
+                after = int(qs["after"])
+            except ValueError:
+                raise ApiError(400, "after는 숫자입니다")
+            rows = store.q("SELECT seq, type, at, payload FROM event WHERE seq > ? ORDER BY seq LIMIT 500", (after,))
+            for r in rows:
+                r["payload"] = json.loads(r["payload"])
+            return {"events": rows, "latest_seq": rows[-1]["seq"] if len(rows) == 500 else latest}
+
+    return Handler
+
+
+# ====================================================================== 8. 실행
+def pair_code():
+    try:
+        return open(CFG["PAIR_CODE_FILE"]).read().strip()
+    except FileNotFoundError:
+        code = f"{secrets.randbelow(10 ** 6):06d}"
+        open(CFG["PAIR_CODE_FILE"], "w").write(code)
+        return code
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--source", choices=["iwr", "iwr-file", "mr60", "replay", "fake"], default="iwr")
+    ap.add_argument("--file", help="replay(.npz) 또는 iwr-file(.csv) 입력 파일")
+    ap.add_argument("--speed", type=float, default=1.0, help="빨리 감기 배수 (replay·fake·iwr-file)")
+    ap.add_argument("--model", help="모델 경로 앞부분 (기본: models/ 중 최신. IWR 입력이면 IWR 위상으로 학습한 model_*_iwr_* 를 먼저 고름)")
+    ap.add_argument("--use-model", action="store_true", help="fake에서도 대본 대신 모델로 판단")
+    ap.add_argument("--port", type=int, default=CFG["PORT"])
+    ap.add_argument("--db", default=CFG["DB_PATH"])
+    ap.add_argument("--no-ssdp", action="store_true", help="SmartThings 허브용 기기 알림(SSDP) 끄기")
+    ap.add_argument("--start", help="재생 시작 시각 (예: 2026-12-01T23:00, 현지) · 재생·가짜 밤 시험용")
+    ap.add_argument("--away-end-min", type=float, help="세션 종료까지 침대 비운 시간(분) 바꾸기 · 시험용")
+    ap.add_argument("--cli", help="IWR 설정용 포트 (생략하면 자동으로 찾음)")
+    ap.add_argument("--data-port", help="IWR 데이터용 포트 (생략하면 자동으로 찾음)")
+    ap.add_argument("--cfg", default="iwr_sleep_20hz.cfg", help="IWR 설정 파일 (모델과 같은 속도여야 함: 20hz 모델 ↔ iwr_sleep_20hz.cfg)")
+    ap.add_argument("--static", choices=["fit", "mean", "off"], default="fit",
+                    help="IWR 정지 반사 빼는 방식 (fit: 원 맞춤 · mean: 평균 · off: 원래 v6처럼 안 뺌)")
+    ap.add_argument("--no-convert", action="store_true", help="IWR 위상을 학습 데이터(3.8GHz)와 같은 종류로 바꾸지 않음 (비교용)")
+    ap.add_argument("--dev", action="store_true", help="시연용 /dev/* API 켜기 (앱 '테스트' 카드, sleepai 명령)")
+    args = ap.parse_args()
+    CFG["DEV_API"] = args.dev
+    if args.away_end_min is not None:
+        CFG["SESSION_AWAY_END_MIN"] = args.away_end_min
+
+    model = args.model or default_model(args.source)
+    if args.source in ("iwr", "iwr-file"):
+        import iwr_phase
+        iwr_phase.STATIC_MODE = None if args.static == "off" else args.static     # IWRTracker를 만들기 전에 정함
+    if args.source == "iwr":
+        src = IWRSource(args.cli, args.data_port, args.cfg)
+    elif args.source == "iwr-file":
+        src = IWRFileSource(args.file)
+    elif args.source == "mr60":
+        src = SerialSource()
+    elif args.source == "replay":
+        src = ReplaySource(args.file)
+    else:
+        with open(model + ".json", encoding="utf-8") as f:   # 가짜 밤도 모델과 같은 속도로
+            src = FakeSource(sfreq=float(json.load(f)["sfreq_train"]))
+    sfreq = getattr(src, "sfreq", None)
+    if not args.model and sfreq and args.source in ("iwr", "iwr-file"):
+        model = default_model(args.source, sfreq=sfreq)      # 센서 속도(설정 파일·녹화)와 같은 속도로 학습한 모델을 먼저
+
+    store = Store(args.db)
+    transform = None
+    if args.source in ("iwr", "iwr-file") and not args.no_convert:
+        from iwr_phase import to_train_domain as transform
+    board = Board(store, model, sfreq, scripted=(args.source == "fake" and not args.use_model), transform=transform)
+    want = (board.engine.meta.get("tracker") or {}).get("static", "") if args.source in ("iwr", "iwr-file") else ""
+    if want and want != args.static:                    # 모델이 학습 때 본 위상과 다른 방식으로 위상을 만들면 정확도가 크게 떨어짐
+        print(f"주의: 모델 {os.path.basename(model)}은 --static {want} 로 만든 위상으로 학습됐는데 지금은 --static {args.static} 입니다.")
+    code = pair_code()
+    info = {"device_id": CFG["DEVICE_ID"], "name": CFG["NAME"], "api_version": CFG["API_VERSION"],
+            "sensor_firmware": CFG["SENSOR_NAME"] if args.source in ("iwr", "iwr-file") else f"{args.source} 입력",
+            "board": board_model(), "timezone": CFG["TIMEZONE"], "mock": False,
+            "model": board.model_name, "_pair_code": code}
+    httpd = ThreadingHTTPServer(("0.0.0.0", args.port), make_handler(board, store, info))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    if not args.no_ssdp:
+        try:
+            from ssdp import SSDPResponder                  # 앱 저장소 mock-board/ssdp.py와 같은 파일
+            SSDPResponder(CFG["DEVICE_ID"], args.port, CFG["NAME"]).start()
+        except Exception as e:
+            print(f"SSDP 시작 안 됨 (SmartThings 자동 검색 불가): {e}")
+    print(f"SleepAI 서버 시작 · 포트 {args.port} · 입력 {args.source} · 모델 {board.model_name} · 페어링 코드 {code}")
+
+    live = args.source in ("iwr", "mr60")
+    t = (datetime.fromisoformat(args.start).replace(tzinfo=TZ).timestamp() if args.start and not live
+         else time.time())                            # 가상 시계 (빨리 감기면 실제보다 빨리 흐름)
+    last_clean = 0
+    for phase, present, distance, breath_ok, ok, truth in src.seconds():
+        if live:
+            t = time.time()
+        else:
+            t += 1
+            if args.speed > 0:
+                time.sleep(1 / args.speed)
+        board.second(t, phase, present, distance, breath_ok, ok, truth)
+        if t - last_clean > 86400:
+            store.cleanup(t)
+            last_clean = t
+    print("입력이 끝났습니다. 서버는 계속 응답합니다 (Ctrl+C로 종료).")
+    while True:
+        time.sleep(3600)
+
+
+if __name__ == "__main__":
+    main()

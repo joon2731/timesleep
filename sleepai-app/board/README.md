@@ -1,0 +1,22 @@
+# board — 실제 보드 서버 (Raspberry Pi 3B + IWR6843ISK-ODS)
+
+`mock-board/`(가짜 보드)와 같은 앱 API를 실제 레이더와 수면 모델로 제공한다. 2026-12-14부터 Pi의 `sleepai-board` 서비스가 이 코드를 돌린다.
+
+- 출처: `SleepAI_v6_iwr_patch/best/` (모델 `model_2026-12-13_iwr_20hz`, 기준선 0.45). 정확도는 모의실험 숫자이며 실제 IWR 수면 정답으로 검증되지 않았다.
+- `iwr_sleep_20hz_pad.cfg`: Pi 3 USB 프레임 빠짐 대응 설정(`iwr_reader.py`의 프레임 살리기와 같이 씀).
+- 앱의 `sleep_probability`는 엔진의 최종(2단) 수면 확률이며, 침대에 사람이 있을 때만 나온다.
+- 가짜 보드의 요일별 일정(`schedules`) API와 시연용 `/dev/*`(기본 꺼짐, `--dev`)는 다르다.
+
+## Pi에 배포
+
+```
+~/sleepai/v6/        ← 이 폴더 내용 (models/ 포함)
+~/.config/systemd/user/sleepai-board.service   ← deploy/sleepai-board.service
+```
+
+파이썬 패키지: numpy, scipy, scikit-learn **1.10.0**(모델 저장 버전), joblib, pandas, pyserial. 지금은 `~/sleepai_bench/venv`를 쓴다.
+
+```
+systemctl --user daemon-reload && systemctl --user restart sleepai-board
+systemctl --user status sleepai-board -n 50     # 켤 때 찍힌 모델 이름 확인
+```
