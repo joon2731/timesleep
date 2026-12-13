@@ -77,6 +77,10 @@ CFG = {
     "PRESENCE_ON_SEC": 5,     # 재실이 이만큼 이어져야 '침대에 있음'
     "PRESENCE_OFF_SEC": 20,   # 재실 없음이 이만큼 이어져야 '침대에 없음'
     "PRESENCE_FAST_OFF_SEC": 5,   # 표시용 빠른 나감: 빠른 재실 신호가 이만큼 없으면 /status 의 display_state 만 먼저 'AWAY' (state·세션·이벤트는 그대로)
+    # 빠른 재실 (ADR-0012): 설치 보정이 있을 때만. 잠든 것 같지 않으면 state 자체를 이 시간으로 바꿈 (SmartThings·이벤트도 같이 빨라짐)
+    "QUICK_ON_SEC": 1,        # 빠른 재실이 이만큼 이어지면 '침대에 있음'
+    "QUICK_OFF_SEC": 2,       # 빠른 재실 없음이 이만큼 이어지면 '침대에 없음' (잠든 것 같을 때는 위의 PRESENCE_OFF_SEC 길 그대로)
+    "PRESENCE_LOG_DAYS": 14,  # 재실 기록 파일(--presence-log)을 이만큼 보관
     "ONSET_MIN": 10,          # 잠 판단이 이만큼 이어지면 입면 확정 (설계 범위 10~20분, 실험 후 결정)
     "FAST_WAKE_SEC": 5,       # 빠른 길: 큰 움직임이 이만큼 이어지면 바로 깸
     "SENSOR_GAP_SEC": 3,      # 프레임이 이만큼 없으면 판단 불가
@@ -252,6 +256,50 @@ class Store:
 def event_sql(t, kind, payload=None):
     return ("INSERT INTO event (at, type, payload) VALUES (?,?,?)",
             (iso(t), kind, json.dumps(payload or {}, ensure_ascii=False)))
+
+
+class PresenceLog:
+    """매초의 재실 값을 하루 한 파일(CSV)로 적음. 빠른 재실(ADR-0012)의 기준과 시간을 실제 밤 기록으로 다듬기 위한 것.
+    1분마다 모아서 쓰고, PRESENCE_LOG_DAYS 가 지난 파일은 지움. 쓰기에 실패해도 서버는 계속 돎"""
+    COLS = "t,state,shown,score,quick_score,ratio,present,present_fast,present_quick,sleepy,p_sleep"
+
+    def __init__(self, folder):
+        self.folder, self.buf, self.failed = folder, [], False
+        os.makedirs(folder, exist_ok=True)
+
+    @staticmethod
+    def _f(x):
+        if x is None:
+            return ""
+        return str(int(x)) if isinstance(x, (bool, np.bool_)) else f"{x:.4g}"
+
+    def add(self, t, board, tracker):
+        sm = board.state
+        self.buf.append((t, ",".join([iso(t), sm.state, sm.shown, self._f(tracker.score), self._f(tracker.quick_score),
+                                      self._f(tracker.ratio), self._f(tracker.present), self._f(tracker.present_fast),
+                                      self._f(tracker.present_quick), self._f(sm.sleepy), self._f(board.last_p)])))
+        if len(self.buf) >= 60:
+            self.flush()
+
+    def flush(self):
+        rows, self.buf = self.buf, []
+        try:
+            by_day = {}
+            for t, line in rows:
+                by_day.setdefault(datetime.fromtimestamp(t, TZ).strftime("%Y%m%d"), []).append(line)
+            for day, lines in by_day.items():
+                path = os.path.join(self.folder, f"presence_{day}.csv")
+                new = not os.path.exists(path)
+                with open(path, "a", encoding="utf-8") as f:
+                    f.write((self.COLS + "\n" if new else "") + "\n".join(lines) + "\n")
+                if new:
+                    old = sorted(glob.glob(os.path.join(self.folder, "presence_*.csv")))[:-CFG["PRESENCE_LOG_DAYS"]]
+                    for o in old:
+                        os.remove(o)
+        except OSError as e:
+            if not self.failed:
+                print(f"재실 기록을 쓰지 못함 (서버는 계속 돎): {e}")
+            self.failed = True
 
 
 # ====================================================================== 3. 설치 보정
@@ -813,7 +861,8 @@ class Board:
     # ---------------------------------------------- 상태 바뀜 → 세션·이벤트
     def _on_state(self, kind, t, data):
         old, new = data["from"], data["to"]
-        stmts = [event_sql(t, "state_changed", {"from": old, "to": new})]
+        # by: "quick" = 빠른 재실로 바뀜 (ADR-0012). 느린 길로 바뀐 것에는 이 칸이 없음
+        stmts = [event_sql(t, "state_changed", {"from": old, "to": new, **({"by": data["by"]} if data.get("by") else {})})]
         if new == "IN_BED_AWAKE" and old in ("AWAY", "SENSOR_ERROR") and not self.sessions.open:
             last = self.sessions.last_end
             if last is None or t - last > CFG["NEW_NIGHT_HOURS"] * 3600:
@@ -841,7 +890,7 @@ class Board:
         return payload
 
     # ---------------------------------------------- 1초마다
-    def second(self, t, phase, present, distance, breath_ok, sensor_ok, truth=None, present_fast=None):
+    def second(self, t, phase, present, distance, breath_ok, sensor_ok, truth=None, present_fast=None, present_quick=None):
         with self.lock:
             self.now = t
             self.sensor_ok = sensor_ok
@@ -853,7 +902,7 @@ class Board:
             big = bool(act is not None and ref and act * self.act_scale > ref * CFG["BIG_MOVE_RATIO"])
             self.big_seconds = (self.big_seconds + [int(big)])[-60:]
             if not self.dev_hold:
-                self.state.on_second(t, present, big, sensor_ok, present_fast)
+                self.state.on_second(t, present, big, sensor_ok, present_fast, present_quick)
             self.calib.on_second(t, present if sensor_ok else None, self._calib_sensor() if sensor_ok else None)
             if sensor_ok:
                 self._check_floor(t)
@@ -867,7 +916,7 @@ class Board:
                         asleep = int(sum(self.truth_buf[-30:]) * 2 > len(self.truth_buf[-30:]))
                     t_start = t + 1 - EPOCH
                     if not self.dev_hold:
-                        self.state.on_epoch(t_start, asleep)
+                        self.state.on_epoch(t_start, asleep, None if self.scripted else r.raw)
                     self.last_p = None if np.isnan(r.p_sleep) else float(r.p_sleep)
                     if asleep != -1 and self.state.state != "SENSOR_ERROR":   # 판정 없음은 저장하지 않음
                         self.sessions.add_epoch(t_start, "sleep" if asleep == 1 else "wake",
@@ -973,7 +1022,7 @@ class Board:
             self.state.leaving = False
             if new == self.state.state:
                 return
-            self.state.sleep_epochs = []
+            self.state.sleep_epochs, self.state.sleepy = [], False
             self.state._go(new, self.now, **({"onset_time": self.now} if new == "ASLEEP" else {}))
 
     def dev_alarm(self, reason):
@@ -1290,6 +1339,8 @@ def main():
     ap.add_argument("--static", choices=["fit", "mean", "off"], default="fit",
                     help="IWR 정지 반사 빼는 방식 (fit: 원 맞춤 · mean: 평균 · off: 원래 v6처럼 안 뺌)")
     ap.add_argument("--no-convert", action="store_true", help="IWR 위상을 학습 데이터(3.8GHz)와 같은 종류로 바꾸지 않음 (비교용)")
+    ap.add_argument("--presence-log", default="auto",
+                    help="매초 재실 값을 적을 폴더. auto = 센서 입력(iwr)일 때만 DB 옆 presence_log/ · off = 적지 않음")
     ap.add_argument("--dev", action="store_true", help="시연용 /dev/* API 켜기 (앱 '테스트' 카드, sleepai 명령)")
     args = ap.parse_args()
     CFG["DEV_API"] = args.dev
@@ -1342,6 +1393,11 @@ def main():
     print(f"SleepAI 서버 시작 · 포트 {args.port} · 입력 {args.source} · 모델 {board.model_name} · 페어링 코드 {code}")
 
     live = args.source in ("iwr", "mr60")
+    plog = None
+    if board.tracker is not None and args.presence_log != "off" and (args.presence_log != "auto" or args.source == "iwr"):
+        plog = PresenceLog(os.path.join(os.path.dirname(os.path.abspath(args.db)), "presence_log")
+                           if args.presence_log == "auto" else args.presence_log)
+        print(f"재실 기록: {plog.folder}")
     t = (datetime.fromisoformat(args.start).replace(tzinfo=TZ).timestamp() if args.start and not live
          else time.time())                            # 가상 시계 (빨리 감기면 실제보다 빨리 흐름)
     last_clean = 0
@@ -1353,8 +1409,12 @@ def main():
             if args.speed > 0:
                 time.sleep(1 / args.speed)
         tracker = getattr(src, "tracker", None)              # IWR 입력만 빠른 재실 신호가 있음. 없으면 present 를 그대로 씀
+        seen = tracker is not None and present is not None
         board.second(t, phase, present, distance, breath_ok, ok, truth,
-                     present_fast=tracker.present_fast if tracker is not None and present is not None else None)
+                     present_fast=tracker.present_fast if seen else None,
+                     present_quick=tracker.present_quick if seen else None)
+        if plog is not None and seen:
+            plog.add(t, board, tracker)
         if t - last_clean > 86400:
             store.cleanup(t)
             last_clean = t

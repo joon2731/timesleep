@@ -137,6 +137,11 @@ class StateMachine:
         self.leaving = False
         self.fast_on_run = 0
         self.fast_off_run = 0
+        # 빠른 재실 (ADR-0012): 설치 보정이 있을 때 추적기가 주는 present_quick. 잠든 것 같지 않을 때만 이 신호로 state 를 바꿈
+        #   들어옴: 항상 (QUICK_ON_SEC).  나감: 잠든 것 같지 않을 때만 (QUICK_OFF_SEC). 잠든 것 같으면 위의 느린 길 그대로
+        self.quick_on_run = 0
+        self.quick_off_run = 0
+        self.sleepy = False             # 마지막 30초 구간이 잠으로 보였음 (판정 전 확률만 넘어도 True). 침대를 나가면 False
         self.sleep_epochs = []
         self.onset_epochs = int(self.cfg["ONSET_MIN"] * 60 / 30)
 
@@ -170,8 +175,9 @@ class StateMachine:
         elif self.leaving and self.fast_on_run >= self.cfg["PRESENCE_ON_SEC"]:
             self.leaving = False
 
-    def on_second(self, t, present, big_move, sensor_ok=True, present_fast=None):
-        """present_fast: 표시용 빠른 재실 신호 (IWRTracker.present_fast). 없으면 present 를 그대로 씀"""
+    def on_second(self, t, present, big_move, sensor_ok=True, present_fast=None, present_quick=None):
+        """present_fast: 표시용 빠른 재실 신호 (IWRTracker.present_fast). 없으면 present 를 그대로 씀
+        present_quick: 빠른 재실 (IWRTracker.present_quick). None 이면(보정 없음 등) 예전 그대로 present 만으로 state 를 정함"""
         if not sensor_ok:
             self.leaving = False
             if self.state != "SENSOR_ERROR":
@@ -179,7 +185,7 @@ class StateMachine:
                 self._go("SENSOR_ERROR", t)
             return
         if self.state == "SENSOR_ERROR":
-            self.sleep_epochs = []
+            self.sleep_epochs, self.sleepy = [], False
             self._go("IN_BED_AWAKE" if present else "AWAY", t)
 
         if present:
@@ -187,11 +193,27 @@ class StateMachine:
         elif present is False:
             self.absent_run += 1; self.present_run = 0
 
-        if self.state == "AWAY" and self.present_run >= self.cfg["PRESENCE_ON_SEC"]:
-            self._go("IN_BED_AWAKE", t)
-        elif self.state in ("IN_BED_AWAKE", "ASLEEP") and self.absent_run >= self.cfg["PRESENCE_OFF_SEC"]:
-            self.sleep_epochs = []
-            self._go("AWAY", t - self.cfg["PRESENCE_OFF_SEC"])
+        quick = present_quick is not None
+        if present_quick:
+            self.quick_on_run += 1; self.quick_off_run = 0
+        elif quick:
+            self.quick_off_run += 1; self.quick_on_run = 0
+        else:
+            self.quick_on_run = self.quick_off_run = 0
+
+        if self.state == "AWAY":
+            # 빠른 재실이 있으면 그것만 봄: 빠른 나감 직후에는 10초 창의 present 가 아직 True 라 그걸로 들어옴을 내면 안 됨
+            if quick and self.quick_on_run >= self.cfg["QUICK_ON_SEC"]:
+                self._go("IN_BED_AWAKE", t, by="quick")
+            elif not quick and self.present_run >= self.cfg["PRESENCE_ON_SEC"]:
+                self._go("IN_BED_AWAKE", t)
+        elif self.state in ("IN_BED_AWAKE", "ASLEEP"):
+            if self.absent_run >= self.cfg["PRESENCE_OFF_SEC"]:
+                self.sleep_epochs, self.sleepy = [], False
+                self._go("AWAY", t - self.cfg["PRESENCE_OFF_SEC"])
+            elif (quick and self.state == "IN_BED_AWAKE" and not self.sleepy and not self.sleep_epochs
+                  and self.quick_off_run >= self.cfg["QUICK_OFF_SEC"]):
+                self._go("AWAY", t - self.cfg["QUICK_OFF_SEC"], by="quick")
 
         self.big_run = self.big_run + 1 if big_move else 0
         if self.state == "ASLEEP" and self.big_run >= self.cfg["FAST_WAKE_SEC"]:
@@ -199,9 +221,11 @@ class StateMachine:
             self._go("IN_BED_AWAKE", t, reason="fast_path")
         self._update_leaving(present if present_fast is None else present_fast)
 
-    def on_epoch(self, t_start, asleep):
+    def on_epoch(self, t_start, asleep, raw=None):
+        """raw: 고르게 하기 전의 이 구간 판정 (1 = 잠). 주면 '잠든 것 같음'을 한 구간 먼저 알아챔"""
         if self.state in ("AWAY", "SENSOR_ERROR") or asleep == -1:
             return
+        self.sleepy = bool(asleep == 1 or raw == 1)
         if asleep == 1:
             self.sleep_epochs.append(t_start)
             if self.state == "IN_BED_AWAKE" and len(self.sleep_epochs) >= self.onset_epochs:

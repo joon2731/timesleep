@@ -29,9 +29,18 @@
 ### 표시용 상태 (프로토타입 초안, 2026-12-14)
 
 - `/status`의 `display_state`는 앱 화면에 보여 주는 상태다. 값은 위 표와 같고, 침대에 있는 상태에서 나갈 때만 `state`보다 먼저 `AWAY`가 된다. 그 밖에는 `state`와 같다.
-- 수면 판정, 세션 기록, 이벤트(`state_changed` 등), SmartThings 연동은 `state`만 쓴다. 잘못 본 나감이면 `display_state`만 원래 값으로 돌아간다.
+- 수면 판정, 세션 기록, 이벤트(`state_changed` 등), SmartThings 연동은 `state`만 쓴다(`state`가 바뀌는 시간은 아래 '빠른 재실' 참고). 잘못 본 나감이면 `display_state`만 원래 값으로 돌아간다.
 - 실제 보드 서버(`sleepai-app/board`)만 이 값을 준다. 가짜 보드 서버는 주지 않으며, 앱은 값이 없으면 `state`를 보여 준다.
 - 바뀌는 시간(빠른 나감 5초 + 5초, 확정 나감 10초 + 20초)은 실험 전 값이다. 실제 녹화로 확인하지 않았다 — [인수인계 문서](BOARD_CALIBRATION_HANDOFF.md#9-표시용-빠른-나감-2026-12-14-추가).
+
+### 빠른 재실 (프로토타입 초안, 2026-12-14)
+
+[ADR-0012](adr/0012-quick-presence-when-not-sleepy.md)에 따른다. 상태 값과 기존 필드는 그대로다.
+
+- 설치 보정이 있고 잠든 것 같지 않을 때는 `state` 자체가 빠르게 바뀐다(들어옴 1초, 나감 2초 확인. 실험 전 값). 이때 `display_state`는 `state`와 같다.
+- 수면 중이거나 마지막 30초 구간이 잠으로 보였으면 위 '표시용 상태'의 동작 그대로다.
+- 빠른 길로 바뀐 `state_changed` 이벤트의 payload에는 `by: "quick"`이 더해진다. 이전 길로 바뀐 이벤트에는 이 칸이 없다.
+- 보드는 매초 재실 값을 `presence_log/presence_YYYYMMDD.csv`에 적는다(14일 보관, API로는 주지 않음). 칸: `t, state, shown, score, quick_score, ratio, present, present_fast, present_quick, sleepy, p_sleep`. 형식은 미확정이다.
 
 ### 설치 보정 (프로토타입 초안, 2026-12-14)
 

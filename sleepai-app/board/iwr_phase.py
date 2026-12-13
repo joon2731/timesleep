@@ -55,6 +55,11 @@ PROFILE_MIN_GAP = 30.0       # 누운 최저 / 빈 침대 값이 이 이상이�
 FLOOR_BUCKET_SEC = 3600      # 빈 침대 값: 이 길이의 묶음마다 칸별 최저를 적고
 FLOOR_BUCKETS = 24           # 최근 이만큼의 묶음에서 가장 낮은 값을 씀 (하루가 지나면 환경 변화를 따라감)
 FLOOR_HOLD_SEC = 10          # 이 시간 내내 조용했던 값만 빈 침대 값 후보로 씀
+# 빠른 재실 (ADR-0012): 보정이 있을 때만. 침대 칸의 흔들림을 최근 QUICK_SEC초 창으로 한 번 더 재서 present_quick 을 냄.
+#   기준은 위와 같은 값(들어옴 on, 나감 off)을 그대로 씀. 12-14 실측, 3초 창: 깨어서 누움 최저 39 / 침대 밖 최고 1.3 / 나감 기준 약 7.5
+#   이 신호를 언제 상태에 쓰는지는 realtime.StateMachine 이 정함 (잠든 것 같을 때는 쓰지 않음)
+# ★ 잠든 사람의 3초 창 값은 재 보지 못함. 그래서 잠든 것 같은 동안에는 이 신호로 '나감'을 내지 않음
+QUICK_SEC = 3
 BREATH_REG_MIN = 0.15
 BUF_SEC = 30
 PRESENCE_SEC = 10
@@ -284,6 +289,8 @@ class IWRTracker:
         self.dyn = None                # 마지막 1초에 잰 칸별 흔들림 (최근 PRESENCE_SEC초 창)
         self.score = None              # 보정이 있을 때: 침대 칸 흔들림의 최대
         self.fast_low_run = 0          # 보정이 있을 때: 빠른 나감 기준 아래가 이어진 초
+        self.quick_score = None        # 보정이 있을 때: 침대 칸 흔들림의 최대 (최근 QUICK_SEC초 창)
+        self.present_quick = None      # 보정이 있을 때: 빠른 재실 (확인 시간 없이 기준만 봄). 보정이 없으면 None
         self.floor = FloorTracker()    # 칸별로 가장 조용했던 값 (빈 침대 값 후보)
         self.ratio = None              # 마지막 1초의 '사람 칸 흔들림 / 전체 칸 중앙값'
         self.reg = None                # 마지막 1초에 잰 호흡 규칙성 (최근 30초 위상의 호흡 대역 봉우리 비율)
@@ -349,6 +356,17 @@ class IWRTracker:
         """설치 보정 결과를 적용(None이면 비율 방식으로 되돌림). 지금의 재실 여부는 그대로 두고 다음 초부터 새 기준으로 봄"""
         self.profile = profile
         self.low_run = self.mid_run = self.fast_low_run = 0
+        self.quick_score = self.present_quick = None
+
+    def _update_quick(self):
+        """최근 QUICK_SEC초의 침대 칸 흔들림으로 빠른 재실을 정함 (이력: on 이상이면 있음, off 미만이면 없음, 그 사이는 그대로)"""
+        p = self.profile
+        z = self._hist(slice(p.zone[0], p.zone[1]), last=int(round(QUICK_SEC * self.fs)))
+        self.quick_score = float(np.abs(z - z.mean(axis=0)).mean(axis=(0, 2)).max())
+        if self.quick_score >= p.on:
+            self.present_quick = True
+        elif self.quick_score < p.off or self.present_quick is None:
+            self.present_quick = False
 
     def _profile_ok(self):
         p = self.profile
@@ -430,8 +448,9 @@ class IWRTracker:
             self.score = self.profile.score(dyn)
             pb = self.profile.peak_bin(dyn)
             present = self._update_presence_profile(self.score)
+            self._update_quick()
         else:
-            self.score = None
+            self.score = self.quick_score = self.present_quick = None
             present = self._update_presence(self.ratio)
         distance = round(pb * RANGE_STEP, 3) if present else None
         if self.static is None:
