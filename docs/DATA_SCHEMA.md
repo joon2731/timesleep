@@ -26,6 +26,13 @@
 - 이벤트 종류: `state_changed`, `sleep_onset`, `wake`, `session_end`, `alarm`. 이벤트마다 순번(`seq`)이 있고 `/events?after={seq}`로 이후 것만 가져온다.
 - 이전 초안의 수면 추정 상태(`absent` / `awake` / `asleep` / `unknown`)는 위 상태 값으로 대체했다.
 
+### 표시용 상태 (프로토타입 초안, 2026-12-14)
+
+- `/status`의 `display_state`는 앱 화면에 보여 주는 상태다. 값은 위 표와 같고, 침대에 있는 상태에서 나갈 때만 `state`보다 먼저 `AWAY`가 된다. 그 밖에는 `state`와 같다.
+- 수면 판정, 세션 기록, 이벤트(`state_changed` 등), SmartThings 연동은 `state`만 쓴다. 잘못 본 나감이면 `display_state`만 원래 값으로 돌아간다.
+- 실제 보드 서버(`sleepai-app/board`)만 이 값을 준다. 가짜 보드 서버는 주지 않으며, 앱은 값이 없으면 `state`를 보여 준다.
+- 바뀌는 시간(빠른 나감 5초 + 5초, 확정 나감 10초 + 20초)은 실험 전 값이다. 실제 녹화로 확인하지 않았다 — [인수인계 문서](BOARD_CALIBRATION_HANDOFF.md#9-표시용-빠른-나감-2026-12-14-추가).
+
 ## 30초 판정 (프로토타입 초안)
 
 - 세션 상세의 판정 기록은 `sleep` / `wake` / `away` / `none`(판정 없음) 라벨과 수면 확률(0~1, 없으면 null)을 갖는다.

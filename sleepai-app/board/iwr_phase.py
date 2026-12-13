@@ -32,6 +32,9 @@ PRESENCE_LOW_RATIO = round(1.3 * PRESENCE_EMPTY_RATIO, 1)     # 3.0
 PRESENCE_LOW_SEC = 30
 PRESENCE_OFF_RATIO = round(1.13 * PRESENCE_EMPTY_RATIO, 1)    # 2.6
 PRESENCE_OFF_HOLD = 10
+# 표시용 빠른 나감: 나감 기준 아래가 이만큼 이어지면 present_fast 를 False 로 (present 는 위 PRESENCE_OFF_HOLD 그대로).
+# 수면 판정·세션 기록은 present 만 쓰고, present_fast 는 앱에 '침대에 없음'을 일찍 보여 주는 데만 씀 (server.py의 display_state)
+PRESENCE_FAST_OFF_HOLD = 5
 BREATH_REG_MIN = 0.15
 BUF_SEC = 30
 PRESENCE_SEC = 10
@@ -136,6 +139,7 @@ class IWRTracker:
         self.static = STATIC_MODE if static == "default" else static      # 정지 반사 빼는 방식 (None / "mean" / "fit")
         self.presence_mode = PRESENCE_MODE if presence == "default" else presence
         self.present = False           # 지금 재실로 보고 있는지 ("hyst"에서 이력으로 씀)
+        self.present_fast = None       # 표시용 재실: present 보다 먼저 False 가 됨 (PRESENCE_FAST_OFF_HOLD). 판정 전에는 None
         self.ratio = None              # 마지막 1초의 '사람 칸 흔들림 / 전체 칸 중앙값'
         self.reg = None                # 마지막 1초에 잰 호흡 규칙성 (최근 30초 위상의 호흡 대역 봉우리 비율)
         self.low_run = 0               # 나감 기준 아래가 이어진 초
@@ -197,6 +201,11 @@ class IWRTracker:
         self.since_pick = 0
 
     def _update_presence(self, ratio):
+        present = self._update_present(ratio)
+        self.present_fast = bool(present and (self.presence_mode == "ratio" or self.low_run < PRESENCE_FAST_OFF_HOLD))
+        return present
+
+    def _update_present(self, ratio):
         if self.presence_mode == "ratio":
             self.present = bool(ratio >= PRESENCE_RATIO)
             return self.present

@@ -16,6 +16,8 @@ export interface BoardInfo {
 
 export interface Status {
   state: BoardState;
+  /** 화면 표시용 상태. 침대를 나오면 state보다 먼저 AWAY가 된다(수면 기록·SmartThings는 state 기준). 이 값을 주지 않는 보드면 없음 */
+  display_state?: BoardState;
   sleep_probability: number | null;
   recent_movement: number | null;
   sensor: { ok: boolean; last_received_at: string };

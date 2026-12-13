@@ -132,6 +132,11 @@ class StateMachine:
         self.present_run = 0.0
         self.absent_run = 0.0
         self.big_run = 0
+        # 표시용 빠른 나감 (수면 판정·세션에는 쓰지 않음): 침대에 있는 상태에서 빠른 재실 신호가 FAST_OFF_SEC초 없으면
+        # shown 만 'AWAY'로 바꿈. state 는 그대로라, 잘못 본 것이면 shown 만 원래 상태로 돌아가고 쌓인 잠 구간은 남음
+        self.leaving = False
+        self.fast_on_run = 0
+        self.fast_off_run = 0
         self.sleep_epochs = []
         self.onset_epochs = int(self.cfg["ONSET_MIN"] * 60 / 30)
 
@@ -148,8 +153,27 @@ class StateMachine:
             kind = "SENSOR_OK"
         self.on_event(kind or "STATE", t, {"from": old, "to": new, **info})
 
-    def on_second(self, t, present, big_move, sensor_ok=True):
+    @property
+    def shown(self):
+        """앱에 보여 줄 상태. 빠른 나감이 떠 있으면 'AWAY', 아니면 state 와 같음"""
+        return "AWAY" if self.leaving and self.state in ("IN_BED_AWAKE", "ASLEEP") else self.state
+
+    def _update_leaving(self, present_fast):
+        if present_fast:
+            self.fast_on_run += 1; self.fast_off_run = 0
+        elif present_fast is False:
+            self.fast_off_run += 1; self.fast_on_run = 0
+        if self.state not in ("IN_BED_AWAKE", "ASLEEP"):
+            self.leaving = False
+        elif not self.leaving and self.fast_off_run >= self.cfg["PRESENCE_FAST_OFF_SEC"]:
+            self.leaving = True
+        elif self.leaving and self.fast_on_run >= self.cfg["PRESENCE_ON_SEC"]:
+            self.leaving = False
+
+    def on_second(self, t, present, big_move, sensor_ok=True, present_fast=None):
+        """present_fast: 표시용 빠른 재실 신호 (IWRTracker.present_fast). 없으면 present 를 그대로 씀"""
         if not sensor_ok:
+            self.leaving = False
             if self.state != "SENSOR_ERROR":
                 self.before_unknown = self.state
                 self._go("SENSOR_ERROR", t)
@@ -173,6 +197,7 @@ class StateMachine:
         if self.state == "ASLEEP" and self.big_run >= self.cfg["FAST_WAKE_SEC"]:
             self.sleep_epochs = []
             self._go("IN_BED_AWAKE", t, reason="fast_path")
+        self._update_leaving(present if present_fast is None else present_fast)
 
     def on_epoch(self, t_start, asleep):
         if self.state in ("AWAY", "SENSOR_ERROR") or asleep == -1:

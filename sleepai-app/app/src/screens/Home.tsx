@@ -80,11 +80,11 @@ export default function Home() {
             </Link>
           )}
           <section>
-            <h1 className={`now-state ${st.state}`}>{STATE_TEXT[st.state]}</h1>
+            <h1 className={`now-state ${st.display_state ?? st.state}`}>{STATE_TEXT[st.display_state ?? st.state]}</h1>
             <div className="facts">
               <span>
                 수면 확률{' '}
-                <b className="num">{st.sleep_probability !== null ? `${Math.round(st.sleep_probability * 100)}%` : '—'}</b>
+                <b className="num">{st.sleep_probability !== null && (st.display_state ?? st.state) !== 'AWAY' ? `${Math.round(st.sleep_probability * 100)}%` : '—'}</b>
               </span>
               <span>{st.sensor.ok ? '센서 정상' : '센서 이상'}</span>
               <span><b className="num">{hm(st.sensor.last_received_at)}</b> 수신</span>

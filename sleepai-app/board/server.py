@@ -76,6 +76,7 @@ CFG = {
     # 현재 상태
     "PRESENCE_ON_SEC": 5,     # 재실이 이만큼 이어져야 '침대에 있음'
     "PRESENCE_OFF_SEC": 20,   # 재실 없음이 이만큼 이어져야 '침대에 없음'
+    "PRESENCE_FAST_OFF_SEC": 5,   # 표시용 빠른 나감: 빠른 재실 신호가 이만큼 없으면 /status 의 display_state 만 먼저 'AWAY' (state·세션·이벤트는 그대로)
     "ONSET_MIN": 10,          # 잠 판단이 이만큼 이어지면 입면 확정 (설계 범위 10~20분, 실험 후 결정)
     "FAST_WAKE_SEC": 5,       # 빠른 길: 큰 움직임이 이만큼 이어지면 바로 깸
     "SENSOR_GAP_SEC": 3,      # 프레임이 이만큼 없으면 판단 불가
@@ -776,7 +777,7 @@ class Board:
         return payload
 
     # ---------------------------------------------- 1초마다
-    def second(self, t, phase, present, distance, breath_ok, sensor_ok, truth=None):
+    def second(self, t, phase, present, distance, breath_ok, sensor_ok, truth=None, present_fast=None):
         with self.lock:
             self.now = t
             self.sensor_ok = sensor_ok
@@ -788,7 +789,7 @@ class Board:
             big = bool(act is not None and ref and act * self.act_scale > ref * CFG["BIG_MOVE_RATIO"])
             self.big_seconds = (self.big_seconds + [int(big)])[-60:]
             if not self.dev_hold:
-                self.state.on_second(t, present, big, sensor_ok)
+                self.state.on_second(t, present, big, sensor_ok, present_fast)
             self.calib.on_second(t, present, distance, act, breath_ok)
 
             if truth is not None:
@@ -875,6 +876,7 @@ class Board:
             prof = self.calib.active_profile()
             return {
                 "state": st,
+                "display_state": self.state.shown,      # 표시용: 침대를 나오면 state 보다 먼저 'AWAY'. 그 밖에는 state 와 같음
                 "sleep_probability": round(self.last_p, 2) if in_bed and self.last_p is not None else None,
                 "recent_movement": (round(sum(self.big_seconds) / max(len(self.big_seconds), 1), 2) if in_bed
                                     else (0.0 if st == "AWAY" else None)),     # 최근 1분 중 크게 움직인 비율
@@ -897,6 +899,7 @@ class Board:
             if new not in LABELS:
                 raise ApiError(400, "알 수 없는 상태")
             self.dev_hold = True
+            self.state.leaving = False
             if new == self.state.state:
                 return
             self.state.sleep_epochs = []
@@ -1275,7 +1278,9 @@ def main():
             t += 1
             if args.speed > 0:
                 time.sleep(1 / args.speed)
-        board.second(t, phase, present, distance, breath_ok, ok, truth)
+        tracker = getattr(src, "tracker", None)              # IWR 입력만 빠른 재실 신호가 있음. 없으면 present 를 그대로 씀
+        board.second(t, phase, present, distance, breath_ok, ok, truth,
+                     present_fast=tracker.present_fast if tracker is not None and present is not None else None)
         if t - last_clean > 86400:
             store.cleanup(t)
             last_clean = t

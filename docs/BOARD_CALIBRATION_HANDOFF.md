@@ -90,3 +90,17 @@
 - 실험 32의 대응(원 맞춤 창 15초 + 자세 바뀜 조건 학습)을 최종에 반영할지 — 모의에서 그 조건 +0.021, 다른 조건 차이 없음. 반영 안 하면 `2_board/iwr_phase.py`의 실험용 `fit_sec` 옵션을 `overnight/backup/1318_iwr_phase_before_fit_sec.py` 기준으로 되돌린다(단, 그 뒤에 들어간 변경이 없는지 확인하고).
 - 실제로 잠든 동안의 판정은 아직 한 번도 못 봤다. 서비스를 켠 채 자면 `sleepai.db`에 남는다.
 - 그 밖의 항목은 `overnight/STATUS.md` 6번.
+
+## 9. 표시용 빠른 나감 (2026-12-14 추가)
+
+이 저장소의 `sleepai-app/board/`에만 넣었다. 연구용 작업 폴더의 `2_board/`·`best/`와 Pi의 `~/sleepai/v6`에는 아직 없다(이 변경 뒤로 두 곳과 내용이 다르다).
+
+- 사용자 결정: 나감을 화면에는 빨리 띄우고, 수면 쪽은 확실히 나갔을 때만 반영한다. 빠른 쪽은 5초 + 5초, 확정 쪽은 지금 값(10초 + 20초) 유지.
+- `iwr_phase.py`: `IWRTracker.present_fast` 추가. 나감 기준(2.6) 아래가 5초(`PRESENCE_FAST_OFF_HOLD`) 이어지면 False. `present`와 `push_second`의 반환값은 그대로다.
+- `realtime.py`: `StateMachine.shown` 추가. 침대에 있는 상태에서 빠른 재실 신호가 5초(`PRESENCE_FAST_OFF_SEC`) 없으면 `shown`만 `AWAY`. 빠른 재실 신호가 5초(`PRESENCE_ON_SEC`) 이어지면 원래 상태로 돌아온다. `state`, 잠 구간, 이벤트는 건드리지 않는다.
+- `server.py`: `/status`에 `display_state` 필드 추가([DATA_SCHEMA](DATA_SCHEMA.md#표시용-상태-프로토타입-초안-2026-12-14)). 기존 필드와 이벤트는 그대로다. 빠른 신호가 없는 입력(가짜 밤 등)은 `present`로 대신한다.
+- 앱: 홈 화면의 상태 글자가 `display_state`를 쓴다(없으면 `state`).
+- 확인한 것: `python test_fast_leave.py` 통과. 같은 입력(합성 IWR 프레임 370초, 가짜 밤 전체를 대본 판정과 모델 판정으로 각각)을 이전 코드와 새 코드에 넣었을 때 추적기 출력, 매초 `/status`의 기존 값, DB의 판정·이벤트·세션이 모두 같았다. 가짜 밤에서 `display_state`는 `state`보다 15초 먼저 `AWAY`가 됐다.
+- 확인하지 못한 것: 실제 센서에서의 지연과 잘못 뜨는 횟수(7번의 녹화가 필요), 6번 "지켜야 할 것"의 모의 확인 스크립트 세 가지(이 PC에 작업 폴더가 없음), 아이폰 실기기 화면.
+- 실제 센서에서 예상되는 시점: 나감 기준 아래가 이어지기 시작한 뒤 9초째에 `display_state`, 29초째에 `state`가 바뀐다. 3번의 기준값(2.6)은 그대로라, 침대 밖 비율이 기준에 걸치는 방에서는 빠른 쪽도 늦게 뜬다.
+
