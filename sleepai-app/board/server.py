@@ -103,7 +103,20 @@ CFG = {
     "CALIB_MIN_BREATH_RATIO": 0.8,
 }
 TZ = ZoneInfo(CFG["TIMEZONE"])
-DEFAULT_SETTINGS = {"goal_minutes": 420, "alarm_enabled": True, "wake_earliest": "06:30", "wake_latest": "07:00"}
+# 수면 설정 (ADR-0010, 가짜 보드 서버와 같은 형식·기본값).
+# goal_minutes: 수면 목표 하나. 기록·코칭은 이 값과 비교한다.
+# schedules: 요일별 일정. days는 일어나는 날 기준(0=일 … 6=토), 한 요일은 일정 하나에만.
+#   일정마다 취침 시각·기상 구간·알람. 알람은 그날 계획 수면(취침 → 이른 기상)을 채우면 구간 안에서 깨운다.
+#   어느 일정에도 없는 요일은 알람 없이 기록만 한다.
+DEFAULT_SETTINGS = {
+    "goal_minutes": 420,
+    "schedules": [
+        {"id": "weekday", "days": [1, 2, 3, 4, 5], "bed_time": "23:30",
+         "wake_earliest": "06:30", "wake_latest": "07:00", "alarm_enabled": True},
+        {"id": "sat", "days": [6], "bed_time": "00:30",
+         "wake_earliest": "08:30", "wake_latest": "09:30", "alarm_enabled": False},
+    ],
+}
 EPOCH = 30
 
 
@@ -210,7 +223,16 @@ class Store:
     # ---- 설정
     def settings(self):
         row = self.q("SELECT value FROM setting WHERE key = 'user'", one=True)
-        return dict(DEFAULT_SETTINGS, **(json.loads(row["value"]) if row else {}))
+        s = json.loads(row["value"]) if row else {}
+        if "schedules" not in s and "wake_latest" in s:          # 예전 형식(일정 하나, 매일) → 매일 일정 하나로
+            plan = s.get("goal_minutes", DEFAULT_SETTINGS["goal_minutes"])
+            bed = (datetime(2000, 1, 2, *map(int, s["wake_earliest"].split(":"))) - timedelta(minutes=plan)).strftime("%H:%M")
+            s = {"goal_minutes": plan,
+                 "schedules": [{"id": "everyday", "days": list(range(7)), "bed_time": bed,
+                                "wake_earliest": s["wake_earliest"], "wake_latest": s["wake_latest"],
+                                "alarm_enabled": bool(s.get("alarm_enabled", True))}]}
+        return {"goal_minutes": s.get("goal_minutes", DEFAULT_SETTINGS["goal_minutes"]),
+                "schedules": s.get("schedules", [dict(x) for x in DEFAULT_SETTINGS["schedules"]])}
 
     def save_settings(self, s):
         self.q("INSERT OR REPLACE INTO setting (key, value) VALUES ('user', ?)", (json.dumps(s),))
@@ -509,9 +531,12 @@ class Sessions:
         if debt <= CFG["DEBT_MET_MIN"]:
             return dict(base, status="met", debt_minutes=debt, evidence_dates=[], suggestion=None)
         if len(streak) >= CFG["DEBT_STREAK_DAYS"]:
-            new_goal = settings["goal_minutes"] + CFG["DEBT_ADD_MIN"]
-            lh, lm = map(int, settings["wake_latest"].split(":"))
-            bedtime = (datetime(2000, 1, 2, lh, lm) - timedelta(minutes=new_goal)).strftime("%H:%M")
+            new_goal = min(720, settings["goal_minutes"] + CFG["DEBT_ADD_MIN"])
+            # 권하는 취침 시각: 오늘 밤 일정(없으면 첫 일정, 그것도 없으면 07:00 기상)의 이른 기상 기준 (가짜 서버와 같음)
+            base_sch = (schedule_for(settings, wake_day(settings, now))
+                        or (settings["schedules"][0] if settings["schedules"] else {"wake_earliest": "07:00"}))
+            eh, em = map(int, base_sch["wake_earliest"].split(":"))
+            bedtime = (datetime(2000, 1, 2, eh, em) - timedelta(minutes=new_goal)).strftime("%H:%M")
             return dict(base, status="persistent", debt_minutes=debt, evidence_dates=streak,
                         suggestion={"add_minutes": CFG["DEBT_ADD_MIN"], "new_goal_minutes": new_goal,
                                     "recommended_bedtime": bedtime})
@@ -519,18 +544,65 @@ class Sessions:
                     evidence_dates=[d for d, m in short if m > 0], suggestion=None)
 
 
+def planned_minutes(sch):
+    """일정의 계획 수면: 취침 → 가장 이른 기상 (분)"""
+    def m(hhmm):
+        h, mm = map(int, hhmm.split(":"))
+        return h * 60 + mm
+    return (m(sch["wake_earliest"]) - m(sch["bed_time"])) % 1440
+
+
+def _dow(d):
+    """0=일 … 6=토 (앱의 Date.getDay와 같은 번호)"""
+    return (d.weekday() + 1) % 7
+
+
+def schedule_for(settings, d):
+    """d(현지 날짜)에 일어나는 날의 일정. 없으면 None"""
+    return next((x for x in settings["schedules"] if _dow(d) in x["days"]), None)
+
+
+def _at(d, hhmm):
+    """현지 날짜 d의 HH:MM → 초(유닉스 시각)"""
+    h, m = map(int, hhmm.split(":"))
+    return (datetime.combine(d, datetime.min.time(), TZ) + timedelta(hours=h, minutes=m)).timestamp()
+
+
+def wake_day(settings, t):
+    """t에 잠들면 일어나는 날. 오늘 일정의 최종 기상 전이면 오늘,
+    오늘 일정이 없으면 정오 전까지는 오늘, 그 밖에는 내일 (가짜 서버와 같은 규칙)"""
+    today = local(t).date()
+    sch = schedule_for(settings, today)
+    cutoff = _at(today, sch["wake_latest"] if sch else "12:00")
+    return today if t < cutoff else today + timedelta(days=1)
+
+
+def tonight(settings, t):
+    """t에 자는(잘) 밤의 일정 (앱 types.ts Tonight). 일정이 없는 날은 None"""
+    d = wake_day(settings, t)
+    sch = schedule_for(settings, d)
+    if not sch:
+        return None
+    plan = planned_minutes(sch)
+    return {"date": d.isoformat(), "schedule_id": sch["id"],
+            "bed_time": iso(_at(d, sch["wake_earliest"]) - plan * 60), "planned_minutes": plan,
+            "wake_earliest": iso(_at(d, sch["wake_earliest"])), "wake_latest": iso(_at(d, sch["wake_latest"])),
+            "alarm_enabled": sch["alarm_enabled"]}
+
+
 def alarm_window(settings, now):
-    """다음 기상 구간 (오늘 최종 기상 시각이 지났으면 내일). (일정 키, 가장 이른, 최종)
-    일정 키 = 최종 기상 시각 → 설정을 바꿔 구간이 달라지면 새 일정으로 봄"""
-    n = local(now)
-    eh, em = map(int, settings["wake_earliest"].split(":"))
-    lh, lm = map(int, settings["wake_latest"].split(":"))
-    latest = n.replace(hour=lh, minute=lm, second=0, microsecond=0)
-    grace = timedelta(minutes=CFG["ALARM_LATE_GRACE_MIN"])
-    if latest + grace <= n:
-        latest += timedelta(days=1)
-    earliest = latest.replace(hour=eh, minute=em)
-    return iso(latest.timestamp()), earliest.timestamp(), latest.timestamp()
+    """알람이 켜진 일정 중 다음 기상 구간 (최종 기상 + 유예가 아직 안 지난 가장 가까운 날).
+    (일정 키, 가장 이른, 최종, 일정) 또는 None. 일정 키 = 최종 기상 시각 → 설정을 바꿔 구간이 달라지면 새 일정으로 봄"""
+    grace = CFG["ALARM_LATE_GRACE_MIN"] * 60
+    today = local(now).date()
+    for i in range(8):
+        d = today + timedelta(days=i)
+        sch = schedule_for(settings, d)
+        if sch and sch["alarm_enabled"]:
+            latest = _at(d, sch["wake_latest"])
+            if latest + grace > now:
+                return iso(latest), _at(d, sch["wake_earliest"]), latest, sch
+    return None
 
 
 # ====================================================================== 5. 입력
@@ -754,19 +826,21 @@ class Board:
 
     # ---------------------------------------------- 알람 (설계서 7.1)
     def _check_alarm(self, t):
-        s = self.settings
-        if not s["alarm_enabled"] or not self.synced:          # 시각 동기 전에는 판단 보류
+        if not self.synced:                                     # 시각 동기 전에는 판단 보류
             return
         s_open = self.sessions.open
         if not s_open or not s_open["sleep_onset_at"]:
             return
-        day, earliest, latest = alarm_window(s, t)
+        win = alarm_window(self.settings, t)
+        if not win:                                              # 알람 켠 일정이 없음
+            return
+        day, earliest, latest, sch = win
         if t < earliest:
             return
         row = self.store.q("SELECT status FROM alarm_schedule WHERE id = ?", (day,), one=True)
         if row and row["status"] != "pending":
             return
-        if self.acc >= s["goal_minutes"] and t < latest:
+        if self.acc >= planned_minutes(sch) and t < latest:    # 그날 계획 수면을 채움 (ADR-0010)
             reason = "goal_met"
         elif t >= latest:
             reason = "deadline"
@@ -781,14 +855,19 @@ class Board:
         ])
 
     def next_alarm(self):
-        s = self.settings
-        if not s["alarm_enabled"]:
+        win = alarm_window(self.settings, self.now)
+        if not win:
             return None
-        day, earliest, latest = alarm_window(s, self.now)
+        day, earliest, latest, _ = win
         row = self.store.q("SELECT status FROM alarm_schedule WHERE id = ?", (day,), one=True)
         return {"earliest": iso(earliest), "latest": iso(latest), "status": row["status"] if row else "pending"}
 
     # ---------------------------------------------- API용
+    def _bed_in(self):
+        """열린 세션의 누운 시각(초). 세션이 없으면 None"""
+        s_open = self.sessions.open
+        return datetime.fromisoformat(s_open["bed_in_at"].replace("Z", "+00:00")).timestamp() if s_open else None
+
     def status(self, smartthings_connected):
         with self.lock:
             st = self.state.state
@@ -801,8 +880,10 @@ class Board:
                                     else (0.0 if st == "AWAY" else None)),     # 최근 1분 중 크게 움직인 비율
                 "sensor": {"ok": st != "SENSOR_ERROR" and self.sensor_ok, "last_received_at": iso(self.last_rx)},
                 "session_active": bool(self.sessions.open),
+                "bed_in_at": self.sessions.open["bed_in_at"] if self.sessions.open else None,
                 "accumulated_sleep_minutes": self.acc if self.sessions.open else 0,
                 "goal_minutes": self.settings["goal_minutes"],
+                "tonight": tonight(self.settings, self._bed_in() or self.now),
                 "next_alarm": self.next_alarm(),
                 "time_synced": self.synced,
                 "smartthings_connected": smartthings_connected,
@@ -1052,20 +1133,40 @@ def make_handler(board, store, info):
             return {"token": tok, "device_id": info["device_id"]}
 
         def _settings(self, body):
+            """보낸 항목만 바꾼다. schedules는 목록을 통째로 바꾼다 (가짜 서버와 같은 검사·문구)"""
             new = dict(board.settings)
-            for k in DEFAULT_SETTINGS:
-                if body.get(k) is not None:
-                    new[k] = body[k]
-            if not isinstance(new["goal_minutes"], int) or isinstance(new["goal_minutes"], bool) \
-                    or not 180 <= new["goal_minutes"] <= 720 or new["goal_minutes"] % 15:
-                raise ApiError(400, "목표 수면시간은 3~12시간 사이, 15분 단위여야 합니다")
-            if not isinstance(new["alarm_enabled"], bool):
-                raise ApiError(400, "alarm_enabled는 true/false 입니다")
-            if not (_hhmm(new["wake_earliest"]) and _hhmm(new["wake_latest"])):
-                raise ApiError(400, "시각 형식은 HH:MM 입니다")
-            if new["wake_earliest"].zfill(5) > new["wake_latest"].zfill(5):
-                raise ApiError(400, "가장 이른 기상 시각이 최종 기상 시각보다 늦습니다")
-            new["wake_earliest"], new["wake_latest"] = new["wake_earliest"].zfill(5), new["wake_latest"].zfill(5)
+            goal = body.get("goal_minutes")
+            if goal is not None:
+                if not isinstance(goal, int) or isinstance(goal, bool) or not 180 <= goal <= 720:
+                    raise ApiError(400, "수면 목표는 3~12시간 사이여야 합니다")
+                new["goal_minutes"] = goal
+            if body.get("schedules") is not None:
+                if not isinstance(body["schedules"], list):
+                    raise ApiError(400, "schedules는 목록입니다")
+                seen, out = set(), []
+                for x in body["schedules"]:
+                    if not isinstance(x, dict) or not isinstance(x.get("id"), str) or not x["id"]:
+                        raise ApiError(400, "일정마다 id가 필요합니다")
+                    days = x.get("days")
+                    if not isinstance(days, list) or not days or \
+                            any(not isinstance(d, int) or isinstance(d, bool) or d not in range(7) for d in days):
+                        raise ApiError(400, "요일은 0(일)~6(토) 중 하나 이상이어야 합니다")
+                    if seen & set(days):
+                        raise ApiError(400, "한 요일은 일정 하나에만 들어갈 수 있습니다")
+                    seen |= set(days)
+                    if not all(_hhmm(x.get(k)) for k in ("bed_time", "wake_earliest", "wake_latest")):
+                        raise ApiError(400, "시각 형식은 HH:MM 입니다")
+                    sch = {"id": x["id"], "days": sorted(set(days)),
+                           **{k: x[k].zfill(5) for k in ("bed_time", "wake_earliest", "wake_latest")},
+                           "alarm_enabled": x.get("alarm_enabled", True)}
+                    if not isinstance(sch["alarm_enabled"], bool):
+                        raise ApiError(400, "alarm_enabled는 true/false 입니다")
+                    if sch["wake_earliest"] > sch["wake_latest"]:
+                        raise ApiError(400, "가장 이른 기상 시각이 최종 기상 시각보다 늦습니다")
+                    if not 180 <= planned_minutes(sch) <= 720:
+                        raise ApiError(400, "취침부터 기상까지는 3~12시간 사이여야 합니다")
+                    out.append(sch)
+                new["schedules"] = out
             with board.lock:
                 store.save_settings(new)
                 board.settings = new

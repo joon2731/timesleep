@@ -5,7 +5,7 @@
 - 출처: `SleepAI_v6_iwr_patch/best/` (모델 `model_2026-12-13_iwr_20hz`, 기준선 0.45). 정확도는 모의실험 숫자이며 실제 IWR 수면 정답으로 검증되지 않았다.
 - `iwr_sleep_20hz_pad.cfg`: Pi 3 USB 프레임 빠짐 대응 설정(`iwr_reader.py`의 프레임 살리기와 같이 씀).
 - 앱의 `sleep_probability`는 엔진의 최종(2단) 수면 확률이며, 침대에 사람이 있을 때만 나온다.
-- 가짜 보드의 요일별 일정(`schedules`) API와 시연용 `/dev/*`(기본 꺼짐, `--dev`)는 다르다.
+- 설정은 가짜 보드와 같은 요일별 일정 형식(ADR-0010: `goal_minutes` + `schedules`, `/status`의 `tonight`·`bed_in_at`). 시연용 `/dev/*`는 기본 꺼짐(`--dev`).
 
 ## Pi에 배포
 
