@@ -169,8 +169,8 @@ export const board = {
   events: (after?: number) =>
     api<EventsResponse>(after === undefined ? '/events' : `/events?after=${after}`),
   calibration: () => api<Calibration>('/calibration'),
-  startCalibration: (install: { height_m: number; distance_m: number; angle_deg: number }) =>
-    api<Calibration>('/calibration', { method: 'POST', body: install }),
+  /** 설치 조건(높이·거리·각도)은 판정에 쓰지 않아 보내지 않는다. 보드는 기본값으로 기록한다 */
+  startCalibration: () => api<Calibration>('/calibration', { method: 'POST', body: {} }),
   cancelCalibration: () => api<Calibration>('/calibration', { method: 'DELETE' }),
 };
 

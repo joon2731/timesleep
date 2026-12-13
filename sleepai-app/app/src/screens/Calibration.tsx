@@ -4,52 +4,14 @@ import { hm } from '../format';
 import type { Calibration as Calib } from '../types';
 import { Loading, OfflineNote, Screen } from '../ui';
 
-type Install = { height_m: number; distance_m: number; angle_deg: number };
-
-const FIELDS: { key: keyof Install; label: string; step: number; min: number; max: number; unit: string }[] = [
-  { key: 'height_m', label: '센서 높이', step: 0.1, min: 0.1, max: 3, unit: 'm' },
-  { key: 'distance_m', label: '침대까지 거리', step: 0.1, min: 0.1, max: 3, unit: 'm' },
-  { key: 'angle_deg', label: '각도', step: 5, min: 0, max: 90, unit: '°' },
-];
-
-const fmt = (key: keyof Install, v: number) => (key === 'angle_deg' ? `${v}°` : `${v.toFixed(1)} m`);
-
 function dateTime(iso: string): string {
   const d = new Date(iso);
   return `${d.getMonth() + 1}/${d.getDate()} ${hm(iso)}`;
 }
 
-/** 옆모습 그림: 센서 높이·거리·각도가 무엇을 재는지 보여 준다 */
-function Diagram({ v }: { v: Install }) {
-  return (
-    <div className="diagram">
-      <svg viewBox="0 0 320 150" role="img"
-        aria-label={`센서 높이 ${fmt('height_m', v.height_m)}, 침대까지 ${fmt('distance_m', v.distance_m)}, 각도 ${v.angle_deg}도`}>
-        <line x1="10" y1="130" x2="310" y2="130" stroke="var(--line)" strokeWidth="1.5" />
-        <rect x="150" y="100" width="150" height="22" rx="6" fill="var(--raise)" />
-        <rect x="150" y="92" width="34" height="10" rx="4" fill="var(--raise)" />
-        <line x1="150" y1="122" x2="150" y2="130" stroke="var(--raise)" strokeWidth="4" />
-        <line x1="296" y1="122" x2="296" y2="130" stroke="var(--raise)" strokeWidth="4" />
-        <rect x="34" y="34" width="14" height="22" rx="4" fill="var(--sleep)" />
-        <path d="M48 45 L200 96" stroke="var(--sleep)" strokeDasharray="4 4" strokeWidth="1.5" />
-        <path d="M48 45 L48 130" stroke="var(--muted)" strokeWidth="1" strokeDasharray="2 3" />
-        <path d="M48 70 A 25 25 0 0 0 72 53" fill="none" stroke="var(--dawn)" strokeWidth="1.5" />
-        <text x="40" y="92" textAnchor="end">{v.height_m.toFixed(1)}</text>
-        <text className="lbl" x="40" y="106" textAnchor="end">m</text>
-        <line x1="48" y1="140" x2="150" y2="140" stroke="var(--muted)" strokeWidth="1" />
-        <text x="99" y="148" textAnchor="middle" style={{ fontSize: 11 }}>{fmt('distance_m', v.distance_m)}</text>
-        <text x="80" y="74" style={{ fill: 'var(--dawn)' }}>{v.angle_deg}°</text>
-        <text className="lbl" x="58" y="30">센서</text>
-        <text className="lbl" x="225" y="88">침대</text>
-      </svg>
-    </div>
-  );
-}
-
 export default function Calibration() {
   const conn = useConn();
   const [c, setC] = useState<Calib | null>(() => cached<Calib>('/calibration'));
-  const [install, setInstall] = useState<Install>({ height_m: 1.0, distance_m: 1.0, angle_deg: 45 });
   const [error, setError] = useState<string | null>(null);
 
   const load = () => board.calibration().then(setC).catch((e) => setError(e.message));
@@ -67,15 +29,11 @@ export default function Calibration() {
 
   const start = async () => {
     setError(null);
-    try { setC(await board.startCalibration(install)); }
+    try { setC(await board.startCalibration()); }
     catch (e) { setError(e instanceof Error ? e.message : '시작하지 못했어요'); }
   };
   const cancel = async () => {
     try { setC(await board.cancelCalibration()); } catch { /* 연결 끊김은 상단에 표시된다 */ }
-  };
-  const bump = (f: (typeof FIELDS)[number], dir: 1 | -1) => {
-    const next = Math.round((install[f.key] + dir * f.step) * 10) / 10;
-    setInstall({ ...install, [f.key]: Math.min(f.max, Math.max(f.min, next)) });
   };
 
   const n = c.steps.length;
@@ -88,23 +46,6 @@ export default function Calibration() {
   return (
     <Screen title="설치 보정" back="/device">
       <OfflineNote />
-      <Diagram v={install} />
-      <div className="list">
-        {FIELDS.map((f) => (
-          <div key={f.key} className="li">
-            <span>{f.label}</span>
-            <span className="mini-step">
-              <button className="round" aria-label={`${f.label} 줄이기`} disabled={running || install[f.key] <= f.min}
-                onClick={() => bump(f, -1)}>−</button>
-              <span className="num" aria-live="polite">{fmt(f.key, install[f.key])}</span>
-              <button className="round" aria-label={`${f.label} 늘리기`} disabled={running || install[f.key] >= f.max}
-                onClick={() => bump(f, 1)}>+</button>
-            </span>
-          </div>
-        ))}
-      </div>
-      {!running && <p className="small muted" style={{ marginTop: -12 }}>기본값은 제조사 권장 조건이에요.</p>}
-
       {!running && c.status !== 'passed' && (
         <section className="note">
           <b>시작하기 전에</b>

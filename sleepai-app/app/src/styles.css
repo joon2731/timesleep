@@ -434,12 +434,6 @@ a.btn { display: flex; align-items: center; justify-content: center; text-decora
 .change svg.i { width: 20px; height: 20px; color: var(--muted); }
 
 /* ── 보정 ── */
-.diagram { background: var(--surface); border-radius: 20px; padding: 10px; }
-.diagram svg { width: 100%; display: block; }
-.diagram text { font-family: var(--num); font-size: 13px; fill: var(--ink); }
-.diagram .lbl { font-family: var(--sans); font-size: 11px; fill: var(--muted); }
-.mini-step { display: flex; align-items: center; gap: 10px; }
-.mini-step .num { font-size: 19px; min-width: 52px; text-align: center; }
 .progress { background: var(--surface); border-radius: 20px; padding: 18px 16px; }
 .dots { display: flex; gap: 6px; margin-bottom: 12px; }
 .dots i { flex: 1; height: 4px; border-radius: 2px; background: var(--raise); }
