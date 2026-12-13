@@ -37,7 +37,7 @@
 
 [ADR-0012](adr/0012-quick-presence-when-not-sleepy.md)에 따른다. 상태 값과 기존 필드는 그대로다.
 
-- 설치 보정이 있고 잠든 것 같지 않을 때는 `state` 자체가 빠르게 바뀐다(들어옴 1초, 나감 2초 확인. 실험 전 값). 이때 `display_state`는 `state`와 같다.
+- 설치 보정이 있고 잠든 것 같지 않을 때는 `state` 자체가 빠르게 바뀐다(들어옴 1초, 나감은 3초 창이 비고 8초 확인해 약 10초. 실험 전 값). 이때 `display_state`는 `state`와 같다.
 - 수면 중이거나 마지막 30초 구간이 잠으로 보였으면 위 '표시용 상태'의 동작 그대로다.
 - 빠른 길로 바뀐 `state_changed` 이벤트의 payload에는 `by: "quick"`이 더해진다. 이전 길로 바뀐 이벤트에는 이 칸이 없다.
 - 보드는 매초 재실 값을 `presence_log/presence_YYYYMMDD.csv`에 적는다(14일 보관, API로는 주지 않음). 칸: `t, state, shown, score, quick_score, ratio, present, present_fast, present_quick, sleepy, p_sleep`. 형식은 미확정이다.

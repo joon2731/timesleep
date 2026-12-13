@@ -79,7 +79,8 @@ CFG = {
     "PRESENCE_FAST_OFF_SEC": 5,   # 표시용 빠른 나감: 빠른 재실 신호가 이만큼 없으면 /status 의 display_state 만 먼저 'AWAY' (state·세션·이벤트는 그대로)
     # 빠른 재실 (ADR-0012): 설치 보정이 있을 때만. 잠든 것 같지 않으면 state 자체를 이 시간으로 바꿈 (SmartThings·이벤트도 같이 빨라짐)
     "QUICK_ON_SEC": 1,        # 빠른 재실이 이만큼 이어지면 '침대에 있음'
-    "QUICK_OFF_SEC": 2,       # 빠른 재실 없음이 이만큼 이어지면 '침대에 없음' (잠든 것 같을 때는 위의 PRESENCE_OFF_SEC 길 그대로)
+    "QUICK_OFF_SEC": 1,       # 빠른 재실 없음이 이만큼 이어지면 '침대에 없음'. 확인 시간은 추적기가 이미 둠 (iwr_phase.QUICK_OFF_HOLD 8초)
+                              # (잠든 것 같을 때는 위의 PRESENCE_OFF_SEC 길 그대로)
     "PRESENCE_LOG_DAYS": 14,  # 재실 기록 파일(--presence-log)을 이만큼 보관
     "ONSET_MIN": 10,          # 잠 판단이 이만큼 이어지면 입면 확정 (설계 범위 10~20분, 실험 후 결정)
     "FAST_WAKE_SEC": 5,       # 빠른 길: 큰 움직임이 이만큼 이어지면 바로 깸

@@ -39,12 +39,38 @@ def test_tracker_quick():
             first.setdefault("quick", k)
         if not rig.tr.present:
             first.setdefault("slow", k)
-    assert first["quick"] <= 4 and first["slow"] - first["quick"] >= 10, first    # 3초 창이 비면 바로, 느린 쪽은 10초 창 + 10초 확인
+    assert 8 <= first["quick"] <= 12 and first["slow"] > first["quick"], first    # 3초 창이 비고 8초 확인. 느린 쪽은 10초 창 + 10초 확인
     for k in range(1, 6):
         rig.run(1, bed=1.0)
         if rig.tr.present_quick:
             break
     assert k <= 2, k                                                              # 다시 누우면 1~2초 안에
+
+
+def test_breath_hold_and_drift():
+    """숨을 6초 참아도 빠른 재실이 유지되고, 사람이 떠난 뒤 정지 반사가 서서히 가라앉아도 '없음'이 늦어지지 않음"""
+    import numpy as np
+    from test_calibration import BED
+    rig = Rig(seed=5)
+    rig.run(40, bed=0.0)
+    rig.calib.start({})
+    rig.run(100, bed=1.0)
+    assert rig.tr.present_quick is True
+    rig.run(6, bed=0.0)                              # 숨 참음: 6초 동안 침대 칸이 조용함
+    assert rig.tr.present_quick is True and rig.tr.quick_low_run >= 3
+    rig.run(10, bed=1.0)
+    assert rig.tr.present_quick is True and rig.tr.quick_low_run == 0
+    off = rig.tr.profile.off
+    first = None
+    for k in range(1, 25):                           # 나감: 침대 칸의 정지 반사가 15초 시간 상수로 가라앉음
+        fr = rig.scene.second(0.0)
+        tt = (k - 1) + np.arange(len(fr)) / len(fr)
+        amp = 60 * off * np.exp(-tt / 15)            # 추세를 안 빼면 3초 창 값이 한동안 나감 기준을 넘는 크기
+        fr[:, BED - 1:BED + 2, :] += amp[:, None, None]
+        rig.tr.push_second(fr)
+        if first is None and rig.tr.present_quick is False:
+            first = k
+    assert first is not None and first <= 12, first
 
 
 def test_quick_in_and_out():

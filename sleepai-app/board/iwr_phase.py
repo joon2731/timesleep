@@ -59,7 +59,14 @@ FLOOR_HOLD_SEC = 10          # 이 시간 내내 조용했던 값만 빈 침대 
 #   기준은 위와 같은 값(들어옴 on, 나감 off)을 그대로 씀. 12-14 실측, 3초 창: 깨어서 누움 최저 39 / 침대 밖 최고 1.3 / 나감 기준 약 7.5
 #   이 신호를 언제 상태에 쓰는지는 realtime.StateMachine 이 정함 (잠든 것 같을 때는 쓰지 않음)
 # ★ 잠든 사람의 3초 창 값은 재 보지 못함. 그래서 잠든 것 같은 동안에는 이 신호로 '나감'을 내지 않음
+# 12-14 실제 센서 기록(presence_log)에서 고친 두 가지:
+#   ① 숨을 참으면 3초 창 값이 1초 만에 정확히 0이 됨(센서 값이 정수라 가만히 있으면 프레임이 똑같음). 기록에서 1~6초 이어짐
+#      → '없음'은 나감 기준 아래가 QUICK_OFF_HOLD초 이어질 때만. 기준 사이(off~on)의 값은 '없음'으로 세지 않음
+#   ② 침대에서 나온 뒤 값이 19에서 6까지 14초에 걸쳐 서서히 내려옴(사람이 떠난 뒤 정지 반사가 천천히 가라앉는 것으로 봄)
+#      → 창 안의 직선 추세를 빼고 잼. 녹화에서 누운 값 최저는 39 → 30 으로만 줄고, 합성한 가라앉음은 1~2로 줄어듦
+#      (가라앉는 모양은 합성으로만 확인. 실제 프레임으로는 확인 못 함)
 QUICK_SEC = 3
+QUICK_OFF_HOLD = 8
 BREATH_REG_MIN = 0.15
 BUF_SEC = 30
 PRESENCE_SEC = 10
@@ -289,7 +296,8 @@ class IWRTracker:
         self.dyn = None                # 마지막 1초에 잰 칸별 흔들림 (최근 PRESENCE_SEC초 창)
         self.score = None              # 보정이 있을 때: 침대 칸 흔들림의 최대
         self.fast_low_run = 0          # 보정이 있을 때: 빠른 나감 기준 아래가 이어진 초
-        self.quick_score = None        # 보정이 있을 때: 침대 칸 흔들림의 최대 (최근 QUICK_SEC초 창)
+        self.quick_score = None        # 보정이 있을 때: 침대 칸 흔들림의 최대 (최근 QUICK_SEC초 창, 직선 추세를 뺌)
+        self.quick_low_run = 0         # 보정이 있을 때: quick_score 가 나감 기준 아래로 이어진 초
         self.present_quick = None      # 보정이 있을 때: 빠른 재실 (확인 시간 없이 기준만 봄). 보정이 없으면 None
         self.floor = FloorTracker()    # 칸별로 가장 조용했던 값 (빈 침대 값 후보)
         self.ratio = None              # 마지막 1초의 '사람 칸 흔들림 / 전체 칸 중앙값'
@@ -357,15 +365,22 @@ class IWRTracker:
         self.profile = profile
         self.low_run = self.mid_run = self.fast_low_run = 0
         self.quick_score = self.present_quick = None
+        self.quick_low_run = 0
 
     def _update_quick(self):
-        """최근 QUICK_SEC초의 침대 칸 흔들림으로 빠른 재실을 정함 (이력: on 이상이면 있음, off 미만이면 없음, 그 사이는 그대로)"""
+        """최근 QUICK_SEC초의 침대 칸 흔들림으로 빠른 재실을 정함.
+        on 이상이면 바로 있음, off 미만이 QUICK_OFF_HOLD초 이어지면 없음, 그 밖에는 그대로"""
         p = self.profile
         z = self._hist(slice(p.zone[0], p.zone[1]), last=int(round(QUICK_SEC * self.fs)))
-        self.quick_score = float(np.abs(z - z.mean(axis=0)).mean(axis=(0, 2)).max())
+        r = z - z.mean(axis=0)
+        if len(z) > 2:                                                 # 칸·안테나마다 직선 추세를 뺌 (서서히 가라앉는 정지 반사)
+            t = np.arange(len(z)) - (len(z) - 1) / 2
+            r = r - t[:, None, None] * ((t[:, None, None] * r).sum(axis=0) / (t ** 2).sum())
+        self.quick_score = float(np.abs(r).mean(axis=(0, 2)).max())
+        self.quick_low_run = self.quick_low_run + 1 if self.quick_score < p.off else 0
         if self.quick_score >= p.on:
             self.present_quick = True
-        elif self.quick_score < p.off or self.present_quick is None:
+        elif self.quick_low_run >= QUICK_OFF_HOLD or self.present_quick is None:
             self.present_quick = False
 
     def _profile_ok(self):
