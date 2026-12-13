@@ -16,7 +16,7 @@
 | 수면 판정 | 보드 ([ADR-0005](adr/0005-sleep-inference-location.md)) | 30초 구간마다 수면/기상. 알고리즘은 개발 중 |
 | 세션 처리 | 보드 | 입면 확정, 중간 각성, 종료. 낮잠 포함 모든 수면 기록 — 설계서 6장 |
 | 알람 결정 | 보드 | 기상 허용 구간 안 목표 충족 또는 최종 기상 시각에 1회 — 설계서 7장 |
-| 설치 보정 | 보드 + 앱 | 누운 상태 한 번만 재고 빈 침대는 평소에 스스로 잰다([ADR-0011](adr/0011-calibration-lying-only.md), 제안·실제 센서 검증 전). 설계서 8장은 빈 침대 → 재실 → 안정 3단계 |
+| 설치 보정 | 보드 + 앱 | 누운 상태 한 번만 재고 빈 침대는 평소에 스스로 잰다([ADR-0011](adr/0011-calibration-lying-only.md), 제안·실제 센서 검증 전). 침대 칸은 그 보정을 기준점으로 밤마다 다듬는다([ADR-0013](adr/0013-refine-bed-zone-nightly.md), 제안·실제 밤 미확인). 설계서 8장은 빈 침대 → 재실 → 안정 3단계 |
 | 코칭 | 보드 계산, 앱 표시 | 최근 7일 수면 부족 지표와 목표 조정 제안 — 설계서 9장 |
 | 앱 | Android·iOS (React + Capacitor) | 화면 10개, 조회·설정만 — [ADR-0004](adr/0004-app-framework.md) |
 | 스마트홈 연동 | SmartThings Edge Driver | 상태·이벤트 전달, 자동화는 루틴 — [ADR-0003](adr/0003-outputs-and-smartthings.md) |

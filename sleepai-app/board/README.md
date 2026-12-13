@@ -7,6 +7,7 @@
 - 앱의 `sleep_probability`는 엔진의 최종(2단) 수면 확률이며, 침대에 사람이 있을 때만 나온다.
 - `/status`의 `display_state`는 화면 표시용 상태다. 침대를 나오면 `state`보다 먼저 `AWAY`가 되고, 수면 판정·세션·이벤트·SmartThings는 `state`만 쓴다([DATA_SCHEMA](../../docs/DATA_SCHEMA.md#표시용-상태-프로토타입-초안-2026-12-14)). 확인: `python test_fast_leave.py`.
 - 설치 보정이 있고 잠든 것 같지 않을 때는 `state` 자체가 3초 창으로 빠르게 바뀐다([ADR-0012](../../docs/adr/0012-quick-presence-when-not-sleepy.md)). 수면 중이거나 마지막 구간이 잠으로 보이면 이전 길 그대로다. 매초 재실 값은 DB 옆 `presence_log/`에 적는다(`--presence-log off`로 끔). 확인: `python test_quick_presence.py`.
+- 침대 칸은 수동 보정을 기준점으로 밤마다 한 칸씩 다듬는다([ADR-0013](../../docs/adr/0013-refine-bed-zone-nightly.md)). 수면이 60분 넘게 쌓인 밤만 쓰고, 거리 칸별 값은 `presence_log/bins_*.csv`에 1분마다 적는다. 확인: `python test_zone_learning.py`.
 - 설치 보정([ADR-0011](../../docs/adr/0011-calibration-lying-only.md)): 누운 상태 90초만 재서 침대 칸을 정하고, 빈 침대 값은 평소에 스스로 잰다. 보정이 있으면 재실을 침대 칸의 흔들림으로 판정하고, 없으면 이전 비율 방식 그대로다. 실제 센서에서 보정 전체를 해 본 적은 없다. 확인: `python test_calibration.py`.
 - 설정은 가짜 보드와 같은 요일별 일정 형식(ADR-0010: `goal_minutes` + `schedules`, `/status`의 `tonight`·`bed_in_at`). 시연용 `/dev/*`는 기본 꺼짐(`--dev`).
 

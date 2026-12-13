@@ -16,6 +16,7 @@
 | [0010](0010-sleep-schedules.md) | 요일별 수면 일정 (애플 건강 방식) | Accepted — 2026-12-08. `/settings` 형식 변경. 수면 목표 하나 + 요일별 일정, 코칭 부족은 7일 합 |
 | [0011](0011-calibration-lying-only.md) | 설치 보정은 누운 상태만 재고, 재실은 침대 칸의 흔들림으로 판정 | Proposed — 2026-12-14 구현. 설계서 8장의 3단계를 한 단계로 변경. 실제 센서 검증 후 확정 |
 | [0012](0012-quick-presence-when-not-sleepy.md) | 잠든 것 같지 않을 때는 재실을 3초 창으로 빠르게 판정 | Proposed — 2026-12-14 구현. 보정이 있을 때만. `state`·SmartThings도 빨라짐. 하룻밤 기록 후 확정 |
+| [0013](0013-refine-bed-zone-nightly.md) | 침대 칸은 수동 보정을 기준점으로 두고 밤마다 다듬는다 | Proposed — 2026-12-14 구현. 실제 밤의 값으로는 미확인 |
 
 ## 작성 방식
 

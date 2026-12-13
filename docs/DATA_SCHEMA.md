@@ -41,15 +41,16 @@
 - 수면 중이거나 마지막 30초 구간이 잠으로 보였으면 위 '표시용 상태'의 동작 그대로다.
 - 빠른 길로 바뀐 `state_changed` 이벤트의 payload에는 `by: "quick"`이 더해진다. 이전 길로 바뀐 이벤트에는 이 칸이 없다.
 - 보드는 매초 재실 값을 `presence_log/presence_YYYYMMDD.csv`에 적는다(14일 보관, API로는 주지 않음). 칸: `t, state, shown, score, quick_score, ratio, present, present_fast, present_quick, sleepy, p_sleep`. 형식은 미확정이다.
+- 같은 폴더의 `bins_YYYYMMDD.csv`에는 거리 칸별 흔들림의 1분 중앙값을 적는다. 칸: `t, state, sleepy, zone_from, zone_to, b0…`.
 
 ### 설치 보정 (프로토타입 초안, 2026-12-14)
 
 [ADR-0011](adr/0011-calibration-lying-only.md)에 따라 필드를 더했다. 기존 필드는 그대로다.
 
 - `/status.calibration.stage`: 재실 기준의 단계. `provisional`(누운 값만 있음), `confirmed`(빈 침대 값까지 반영), `null`(보정이 없거나 재실 기준을 만들지 않는 입력).
-- `/status.calibration.needs_recalibration`: 하루를 봐도 침대가 비어 보인 적이 없어 다시 보정해야 하면 `true`.
+- `/status.calibration.needs_recalibration`: 다시 보정해야 하면 `true`. 하루를 봐도 침대가 비어 보인 적이 없거나, 밤에 본 자리가 수동 보정의 자리에서 3칸(약 26cm) 넘게 벗어난 경우다([ADR-0013](adr/0013-refine-bed-zone-nightly.md)).
 - `/calibration`: `steps`는 한 단계(`lying`). 진행 중에는 `seconds_left`, 실패하면 `reason`, 통과하면 `result`(`distance_m`: 누운 사람을 본 거리, `stage`).
-- 보드 DB의 `calibration.result`에 침대 칸·누운 값·빈 침대 값·기준값을 JSON으로 저장한다. 값의 크기는 센서 설정에 따라 달라지므로 형식은 미확정이다.
+- 보드 DB의 `calibration.result`에 침대 칸·누운 값·빈 침대 값·기준값을 JSON으로 저장한다. 침대 칸은 밤마다 다듬어지며(ADR-0013), 수동 보정 때의 칸(`anchor`)과 마지막 밤에 본 것(`night`)을 같이 저장한다. 값의 크기는 센서 설정에 따라 달라지므로 형식은 미확정이다.
 
 ## 30초 판정 (프로토타입 초안)
 

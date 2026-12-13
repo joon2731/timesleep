@@ -67,6 +67,17 @@ FLOOR_HOLD_SEC = 10          # 이 시간 내내 조용했던 값만 빈 침대 
 #      (가라앉는 모양은 합성으로만 확인. 실제 프레임으로는 확인 못 함)
 QUICK_SEC = 3
 QUICK_OFF_HOLD = 8
+# 밤마다 침대 칸 다듬기 (ADR-0013): 수동 보정의 침대 칸을 기준점으로 두고, 수면 중에 실제로 흔들린 칸을 보고 조금씩 옮김
+#   배우는 구간: 상태가 '수면'인 동안만. 1분마다 칸별 흔들림의 중앙값을 모으고, ZONE_LEARN_MIN_MIN분 이상 모였을 때만 씀
+#   옮기는 양: 침대 칸의 양 끝을 한 번에 ZONE_STEP칸까지. 기준점에서 ZONE_MAX_SHIFT칸 넘게는 안 감
+#   밤에 본 봉우리가 기준점에서 그보다 멀면 옮기지 않고 '다시 보정 필요'(moved)로 표시
+#   누운 값(lying_low)은 밤 값으로 바꾸지 않고 적어만 둠(night.low): 잠든 사람의 값을 아직 재 본 적이 없어, 낮은 값이 들어오면
+#   '빈 침대 값 인정'(PROFILE_MIN_GAP) 판단이 흔들림
+# ★ 숫자는 실험 전 값. 하룻밤 기록(presence_log 의 bins_*.csv)으로 확인할 것
+ZONE_LEARN_MIN_MIN = 60
+ZONE_STEP = 1
+ZONE_MAX_SHIFT = 3
+ZONE_MIN_PEAK_RATIO = 4.0    # 밤의 봉우리 칸 / 전체 칸 중앙값이 이 이상일 때만 배움 (server.CALIB_MIN_PEAK_RATIO 와 같은 값)
 BREATH_REG_MIN = 0.15
 BUF_SEC = 30
 PRESENCE_SEC = 10
@@ -130,6 +141,45 @@ class FloorTracker:
         return np.min(rows, axis=0) if rows else None
 
 
+def zone_from(med):
+    """칸별 흔들림(중앙값)에서 가장 큰 칸과, 그 PROFILE_ZONE_FRAC 이상으로 이어진 칸들 → (시작, 끝+1, 봉우리)"""
+    lo, hi = search_bins()
+    peak = lo + int(np.argmax(med[lo:hi]))
+    need = PROFILE_ZONE_FRAC * med[peak]
+    a = b = peak
+    while a - 1 >= lo and med[a - 1] >= need:
+        a -= 1
+    while b + 1 < hi and med[b + 1] >= need:
+        b += 1
+    return a, b + 1, peak
+
+
+class ZoneLearner:
+    """수면 중의 칸별 흔들림을 1분 중앙값으로 모음 (밤마다 침대 칸 다듬기용)"""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self.sec, self.rows = [], []
+
+    def push(self, dyn):
+        d = np.asarray(dyn, dtype=float)
+        if (self.sec and self.sec[-1].shape != d.shape) or (self.rows and self.rows[-1].shape != d.shape):
+            self.reset()
+        self.sec.append(d)
+        if len(self.sec) >= 60:
+            self.rows.append(np.median(self.sec, axis=0))
+            self.sec = []
+
+    @property
+    def minutes(self):
+        return len(self.rows)
+
+    def matrix(self):
+        return np.array(self.rows)
+
+
 class PresenceProfile:
     """설치 보정 결과: 침대 칸과 누운 최저 점수, (알게 되면) 빈 침대 값. 재실 기준은 여기서 계산"""
 
@@ -139,22 +189,45 @@ class PresenceProfile:
         self.floor = None if floor is None else float(floor)
         self.n_bins = n_bins                           # 보정 때의 거리 칸 수 (설정 파일이 바뀌면 이 보정을 쓰지 않음)
         self.stale = False                             # 하루를 봐도 침대 칸이 조용해진 적이 없음 → 다시 보정 필요
+        self.anchor = self.zone                        # 수동 보정 때의 침대 칸 (밤마다 다듬기의 기준점)
+        self.moved = False                             # 밤에 본 자리가 기준점에서 너무 멂 → 다시 보정 필요
+        self.night = None                              # 마지막으로 밤에 배운 것 (기록용)
 
     @classmethod
     def from_lying(cls, D):
         """D: 누워 있는 동안의 (창, 칸) 흔들림. 침대 칸과 누운 최저 점수(5% 값)를 정함"""
         D = np.asarray(D, dtype=float)
-        lo, hi = search_bins()
         med = np.median(D, axis=0)
-        peak = lo + int(np.argmax(med[lo:hi]))
-        need = PROFILE_ZONE_FRAC * med[peak]
-        a = b = peak
-        while a - 1 >= lo and med[a - 1] >= need:
-            a -= 1
-        while b + 1 < hi and med[b + 1] >= need:
-            b += 1
-        score = D[:, a:b + 1].max(axis=1)
-        return cls((a, b + 1), np.percentile(score, 5), n_bins=D.shape[1]), peak, med
+        a, b, peak = zone_from(med)
+        score = D[:, a:b].max(axis=1)
+        return cls((a, b), np.percentile(score, 5), n_bins=D.shape[1]), peak, med
+
+    def learn_night(self, M, at=None):
+        """M: 수면 중의 (분, 칸) 흔들림. 침대 칸을 밤에 본 자리 쪽으로 조금 옮김. 저장할 것이 바뀌면 True"""
+        M = np.asarray(M, dtype=float)
+        if M.ndim != 2 or len(M) < ZONE_LEARN_MIN_MIN or M.shape[1] < self.zone[1] or self.n_bins not in (None, M.shape[1]):
+            return False
+        med = np.median(M, axis=0)
+        a, b, peak = zone_from(med)
+        base = float(np.median(med))
+        ratio = float(med[peak] / base) if base > 0 else 0.0
+        low = float(np.percentile(M[:, a:b].max(axis=1), 5))
+        self.night = {"at": at, "minutes": int(len(M)), "zone": [int(a), int(b)], "peak": int(peak),
+                      "peak_ratio": float(f"{ratio:.4g}"), "low": float(f"{low:.6g}"), "applied": False}
+        if ratio < ZONE_MIN_PEAK_RATIO:                                # 밤에 뚜렷한 자리가 없었음 → 그대로
+            return True
+        lo_ok, hi_ok = self.anchor[0] - ZONE_MAX_SHIFT, self.anchor[1] + ZONE_MAX_SHIFT
+        if not lo_ok <= peak < hi_ok:                                  # 기준점에서 너무 멂 → 옮기지 않고 알림
+            self.moved = True
+            return True
+        self.moved = False
+        step = lambda cur, want: cur + int(np.clip(want - cur, -ZONE_STEP, ZONE_STEP))
+        z0, z1 = max(step(self.zone[0], a), lo_ok), min(step(self.zone[1], b), hi_ok)
+        if z1 > z0 and (z0, z1) != self.zone:
+            self.zone = (z0, z1)
+            self.floor = None                                          # 칸이 바뀌었으니 빈 침대 값은 다음 확인 때 새 칸으로 다시 구함
+            self.night["applied"] = True
+        return True
 
     @property
     def confirmed(self):
@@ -201,12 +274,16 @@ class PresenceProfile:
         return {"zone": list(self.zone), "zone_m": [round(self.zone[0] * RANGE_STEP, 2), round(self.zone[1] * RANGE_STEP, 2)],
                 "lying_low": r(self.lying_low), "floor": r(self.floor), "n_bins": self.n_bins,
                 "off": r(self.off), "on": r(self.on), "fast_off": r(self.fast_off),
-                "stage": "confirmed" if self.confirmed else "provisional", "stale": self.stale}
+                "stage": "confirmed" if self.confirmed else "provisional", "stale": self.stale,
+                "anchor": list(self.anchor), "moved": self.moved, "night": self.night}
 
     @classmethod
     def from_dict(cls, d):
         p = cls(d["zone"], d["lying_low"], d.get("floor"), d.get("n_bins"))
         p.stale = bool(d.get("stale", False))
+        p.anchor = tuple(int(x) for x in d.get("anchor") or p.zone)
+        p.moved = bool(d.get("moved", False))
+        p.night = d.get("night")
         return p
 
 

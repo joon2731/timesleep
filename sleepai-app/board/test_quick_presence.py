@@ -143,7 +143,7 @@ def test_presence_log():
     d = tempfile.mkdtemp()
     log = server.PresenceLog(os.path.join(d, "plog"))
 
-    class T: score = 12.5; quick_score = 0.8; ratio = 3.0; present = True; present_fast = True; present_quick = False
+    class T: score = 12.5; quick_score = 0.8; ratio = 3.0; present = True; present_fast = True; present_quick = False; dyn = None; profile = None
     class B: last_p = None
     B.state, _ = machine()
     for k in range(60):

@@ -266,6 +266,7 @@ class PresenceLog:
 
     def __init__(self, folder):
         self.folder, self.buf, self.failed = folder, [], False
+        self.dyn, self.bins = [], []                # 칸별 흔들림: 1분 중앙값을 bins_날짜.csv 에 (밤에 호흡이 어느 칸에서 잡히는지 보려고)
         os.makedirs(folder, exist_ok=True)
 
     @staticmethod
@@ -279,24 +280,36 @@ class PresenceLog:
         self.buf.append((t, ",".join([iso(t), sm.state, sm.shown, self._f(tracker.score), self._f(tracker.quick_score),
                                       self._f(tracker.ratio), self._f(tracker.present), self._f(tracker.present_fast),
                                       self._f(tracker.present_quick), self._f(sm.sleepy), self._f(board.last_p)])))
+        if tracker.dyn is not None:
+            self.dyn.append(np.asarray(tracker.dyn, dtype=float))
         if len(self.buf) >= 60:
+            if self.dyn and len({d.shape for d in self.dyn}) == 1:
+                med = np.median(self.dyn, axis=0)
+                zone = tracker.profile.zone if tracker.profile is not None else ("", "")
+                self.bins.append((t, ",".join([iso(t), sm.state, self._f(sm.sleepy), str(zone[0]), str(zone[1])]
+                                              + [f"{v:.3g}" for v in med])))
+            self.dyn = []
             self.flush()
 
     def flush(self):
         rows, self.buf = self.buf, []
+        bins, self.bins = self.bins, []
         try:
-            by_day = {}
-            for t, line in rows:
-                by_day.setdefault(datetime.fromtimestamp(t, TZ).strftime("%Y%m%d"), []).append(line)
-            for day, lines in by_day.items():
-                path = os.path.join(self.folder, f"presence_{day}.csv")
-                new = not os.path.exists(path)
-                with open(path, "a", encoding="utf-8") as f:
-                    f.write((self.COLS + "\n" if new else "") + "\n".join(lines) + "\n")
-                if new:
-                    old = sorted(glob.glob(os.path.join(self.folder, "presence_*.csv")))[:-CFG["PRESENCE_LOG_DAYS"]]
-                    for o in old:
-                        os.remove(o)
+            for kind, items in (("presence", rows), ("bins", bins)):
+                by_day = {}
+                for t, line in items:
+                    by_day.setdefault(datetime.fromtimestamp(t, TZ).strftime("%Y%m%d"), []).append(line)
+                for day, lines in by_day.items():
+                    path = os.path.join(self.folder, f"{kind}_{day}.csv")
+                    new = not os.path.exists(path)
+                    head = self.COLS if kind == "presence" else "t,state,sleepy,zone_from,zone_to," + ",".join(
+                        f"b{i}" for i in range(lines[0].count(",") - 4))
+                    with open(path, "a", encoding="utf-8") as f:
+                        f.write((head + "\n" if new else "") + "\n".join(lines) + "\n")
+                    if new:
+                        old = sorted(glob.glob(os.path.join(self.folder, f"{kind}_*.csv")))[:-CFG["PRESENCE_LOG_DAYS"]]
+                        for o in old:
+                            os.remove(o)
         except OSError as e:
             if not self.failed:
                 print(f"재실 기록을 쓰지 못함 (서버는 계속 돎): {e}")
@@ -349,7 +362,7 @@ class Calibration:
         return PresenceProfile.from_dict(d)
 
     def save_presence(self, profile):
-        """평소에 빈 침대 값이 바뀌었을 때 저장된 보정을 고침"""
+        """평소에 빈 침대 값이 바뀌었거나 밤에 침대 칸을 다듬었을 때 저장된 보정을 고침"""
         row = self.active_row()
         if not row:
             return
@@ -816,6 +829,7 @@ class Board:
         self.calib = Calibration(store, on_profile=self._apply_profile)
         self.tracker = None                   # IWR 입력일 때의 IWRTracker (attach_tracker)
         self._floor_checked = 0
+        self.zone_learner = None              # 밤마다 침대 칸 다듬기 (ADR-0013). 추적기가 있을 때만
         self.sessions = Sessions(store)
         self.settings = store.settings()
         self.lock = threading.RLock()
@@ -837,6 +851,8 @@ class Board:
         """IWR 입력의 추적기를 연결하고, 저장된 보정이 있으면 그 재실 기준을 적용"""
         self.tracker = tracker
         if tracker is not None:
+            from iwr_phase import ZoneLearner
+            self.zone_learner = ZoneLearner()
             tracker.set_profile(self.calib.active_presence())
 
     def _apply_profile(self, profile):
@@ -858,6 +874,25 @@ class Board:
         self._floor_checked = t
         if tr.profile.update_floor(tr.floor.bins(), tr.floor.full_day):
             self.calib.save_presence(tr.profile)
+
+    def _learn_zone(self, t, present):
+        """수면 중의 칸별 흔들림을 모았다가, 침대를 나가면 그 밤의 자리로 침대 칸을 조금 옮김 (ADR-0013)"""
+        tr, zl = self.tracker, self.zone_learner
+        if tr is None or zl is None or tr.profile is None or tr.dyn is None:
+            return
+        st = self.state.state
+        if st == "ASLEEP":
+            if present:
+                zl.push(tr.dyn)
+        elif st == "AWAY" and (zl.minutes or zl.sec):
+            from iwr_phase import ZONE_LEARN_MIN_MIN
+            if zl.minutes >= ZONE_LEARN_MIN_MIN and tr.profile.learn_night(zl.matrix(), iso(t)):
+                tr.low_run = tr.fast_low_run = tr.quick_low_run = 0
+                self._floor_checked = 0                     # 칸이 바뀌었으면 빈 침대 값을 바로 다시 구함
+                self._check_floor(t)
+                self.calib.save_presence(tr.profile)
+                print(f"밤에 본 침대 칸: {tr.profile.night} → 지금 침대 칸 {list(tr.profile.zone)}")
+            zl.reset()
 
     # ---------------------------------------------- 상태 바뀜 → 세션·이벤트
     def _on_state(self, kind, t, data):
@@ -907,6 +942,7 @@ class Board:
             self.calib.on_second(t, present if sensor_ok else None, self._calib_sensor() if sensor_ok else None)
             if sensor_ok:
                 self._check_floor(t)
+                self._learn_zone(t, present)
 
             if truth is not None:
                 self.truth_buf = (self.truth_buf + [truth])[-60:]
@@ -1011,7 +1047,7 @@ class Board:
                 "calibration": {"has_profile": prof is not None,
                                 "completed_at": prof["completed_at"] if prof else None,
                                 "stage": ("confirmed" if pres.confirmed else "provisional") if pres is not None else None,
-                                "needs_recalibration": bool(pres is not None and pres.stale)},
+                                "needs_recalibration": bool(pres is not None and (pres.stale or pres.moved))},
             }
 
     # ---------------------------------------------- 시연용 (--dev)
