@@ -1,0 +1,14 @@
+[Unit]
+Description=sleep ai board server (real IWR6843 + v6 iwr model 2026-12-13)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=%h/sleepai/v6
+Environment=PYTHONUNBUFFERED=1
+ExecStart=%h/sleepai_bench/venv/bin/python server.py --source iwr --cfg iwr_sleep_20hz_pad.cfg
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
