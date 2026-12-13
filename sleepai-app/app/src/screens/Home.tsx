@@ -79,6 +79,12 @@ export default function Home() {
               <span>아직 설치 보정을 하지 않았어요. 보정하면 수면 판정이 더 정확해져요.</span>
             </Link>
           )}
+          {st.calibration.has_profile && st.calibration.needs_recalibration && (
+            <Link to="/calibration" className="callout warn">
+              <Icon name="info" />
+              <span>하루 동안 침대가 비어 보인 적이 없어요. 센서 주변을 확인하고 다시 보정해 주세요.</span>
+            </Link>
+          )}
           <section>
             <h1 className={`now-state ${st.display_state ?? st.state}`}>{STATE_TEXT[st.display_state ?? st.state]}</h1>
             <div className="facts">

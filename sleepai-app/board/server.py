@@ -96,12 +96,13 @@ CFG = {
     "DEV_API": False,
     # 저장
     "KEEP_DAYS": 90,
-    # 설치 보정 (key는 앱·가짜 서버와 같게, 시간은 설계서 1분·1분·2분)
-    "CALIB_STEPS": [("empty_bed", 60, "침대를 비우고 주변에서 비켜서 주세요"),
-                    ("presence", 60, "평소처럼 누워 주세요"),
-                    ("still", 120, "가만히 누워 있어 주세요")],
-    "CALIB_MAX_DISTANCE_M": 1.5,
-    "CALIB_MIN_BREATH_RATIO": 0.8,
+    # 설치 보정 (ADR-0011): 누운 상태 한 번만 잼. 빈 침대 값은 평소에 스스로 잼 (iwr_phase.FloorTracker)
+    "CALIB_STEPS": [("lying", 90, "평소 자는 자리에 평소 자세로 누워, 끝날 때까지 가만히 있어 주세요")],
+    "CALIB_SETTLE_SEC": 30,         # 눕는 동안의 큰 움직임은 버림 (단계의 앞 이만큼)
+    "CALIB_MIN_SAMPLES": 40,        # 그 뒤 센서 값이 이만큼은 들어와야 함
+    "CALIB_MIN_PEAK_RATIO": 4.0,    # 침대 칸 흔들림 / 전체 칸 중앙값이 이 이상이어야 '사람이 누워 있음' (실측: 누움 11~36, 침대 밖 1.6)
+    "CALIB_MIN_BREATH_RATIO": 0.8,  # 호흡이 확인된 초의 비율
+    "CALIB_FLOOR_CHECK_SEC": 60,    # 평소에 이 간격으로 빈 침대 값을 다시 보고, 바뀌면 저장
 }
 TZ = ZoneInfo(CFG["TIMEZONE"])
 # 수면 설정 (ADR-0010, 가짜 보드 서버와 같은 형식·기본값).
@@ -255,31 +256,57 @@ def event_sql(t, kind, payload=None):
 
 # ====================================================================== 3. 설치 보정
 class Calibration:
-    """빈 침대 → 누움 → 안정 (설계서 8장). 단계마다 정해진 시간 동안 재보고 통과 기준을 확인.
-    통과한 보정만 저장하고, 실패·취소하면 이전 보정을 그대로 둔다."""
+    """설치 보정 (ADR-0011). 누운 상태를 한 번 재서 침대 칸과 누운 값을 정하고, 빈 침대 값은 평소에 스스로 잰다.
+    통과한 보정만 저장하고, 실패·취소하면 이전 보정을 그대로 둔다.
+    센서 값(칸별 흔들림)이 없는 입력(가짜 밤·재생)에서는 재실 여부만 보고 통과시키며 재실 기준은 만들지 않는다."""
 
-    def __init__(self, store):
+    def __init__(self, store, on_profile=None):
         self.store = store
+        self.on_profile = on_profile    # 보정이 통과해 재실 기준이 생기면 부름 (보드가 추적기에 적용)
         self.status = "idle"            # idle / running / passed / failed / cancelled
         self.reason = None
         self.step = 0
         self.elapsed = 0
         self.install = None
+        self.result = None
 
     def start(self, install):
-        self.status, self.reason, self.install = "running", None, install
+        self.status, self.reason, self.install, self.result = "running", None, install, None
         self.step, self.elapsed = 0, 0
-        self.data = {"present": [], "distance": [], "act": [], "breath": []}
-        self.results = {}
+        self.data = {"present": [], "dyn": [], "breath": []}
 
     def cancel(self):
         if self.status == "running":
             self.status = "cancelled"
 
+    def active_row(self):
+        return self.store.q("SELECT id, completed_at, result FROM calibration WHERE active = 1 "
+                            "ORDER BY completed_at DESC LIMIT 1", one=True)
+
     def active_profile(self):
-        row = self.store.q("SELECT id, completed_at FROM calibration WHERE active = 1 "
-                           "ORDER BY completed_at DESC LIMIT 1", one=True)
-        return row
+        row = self.active_row()
+        return {"id": row["id"], "completed_at": row["completed_at"]} if row else None
+
+    def active_presence(self):
+        """저장된 보정의 재실 기준 (iwr_phase.PresenceProfile). 없거나 예전 형식이면 None"""
+        row = self.active_row()
+        try:
+            d = json.loads(row["result"])["profile"] if row else None
+        except (KeyError, TypeError, ValueError):
+            d = None
+        if not d:
+            return None
+        from iwr_phase import PresenceProfile
+        return PresenceProfile.from_dict(d)
+
+    def save_presence(self, profile):
+        """평소에 빈 침대 값이 바뀌었을 때 저장된 보정을 고침"""
+        row = self.active_row()
+        if not row:
+            return
+        res = json.loads(row["result"])
+        res["profile"] = profile.to_dict()
+        self.store.tx([("UPDATE calibration SET result = ? WHERE id = ?", (json.dumps(res, ensure_ascii=False), row["id"]))])
 
     def view(self):
         """앱 types.ts Calibration 형식"""
@@ -290,58 +317,66 @@ class Calibration:
                "steps": [{"key": k, "guide": g} for k, _, g in steps],
                "step_index": self.step if self.status == "running" else None,
                "progress": 1.0 if self.status == "passed" else
-                           (round(done / total, 3) if self.status == "running" else 0.0)}
+                           (round(done / total, 3) if self.status == "running" else 0.0),
+               "seconds_left": max(total - done, 0) if self.status == "running" else None}
         if self.reason:
-            out["reason"] = self.reason     # 실패 이유 (앱이 아직 표시하지 않는 추가 필드)
+            out["reason"] = self.reason     # 실패 이유
+        if self.status == "passed" and self.result:
+            prof = self.result.get("profile")
+            out["result"] = {"distance_m": self.result.get("distance_m"),          # 누운 사람을 본 거리 (사용자가 맞는지 확인)
+                             "stage": prof["stage"] if prof else None}
         return out
 
-    def on_second(self, t, present, distance, act, breath_ok):
+    def on_second(self, t, present, sensor=None):
+        """sensor: IWR 입력일 때 {"dyn": 칸별 흔들림, "breath": 호흡이 보였는지, "floor": 평소 칸별 최저}"""
         if self.status != "running":
             return
-        for k, v in (("present", present), ("distance", distance), ("act", act), ("breath", breath_ok)):
-            self.data[k].append(v)
         self.elapsed += 1
-        name, sec, _ = CFG["CALIB_STEPS"][self.step]
-        if self.elapsed < sec:
+        if self.elapsed > CFG["CALIB_SETTLE_SEC"]:
+            self.data["present"].append(present)
+            if sensor and sensor.get("dyn") is not None:
+                self.data["dyn"].append(np.array(sensor["dyn"], dtype=float))
+                self.data["breath"].append(bool(sensor.get("breath")))
+        if self.elapsed < CFG["CALIB_STEPS"][self.step][1]:
             return
-        ok, info = self._check(name)
-        self.results[name] = info
+        ok, result, profile = self._finish(sensor)
+        self.result = result
         if not ok:
-            self.status, self.reason = "failed", info.get("reason")
+            self.status, self.reason = "failed", result["reason"]
             return
-        self.step, self.elapsed = self.step + 1, 0
-        self.data = {k: [] for k in self.data}
-        if self.step >= len(CFG["CALIB_STEPS"]):
-            self.step = len(CFG["CALIB_STEPS"]) - 1
-            self.elapsed = CFG["CALIB_STEPS"][-1][1]
-            self.status = "passed"
-            pid = f"cal-{int(t)}"
-            self.store.tx([("UPDATE calibration SET active = 0", ()),
-                           ("INSERT INTO calibration (id, completed_at, status, install, result, active) "
-                            "VALUES (?,?,?,?,?,1)", (pid, iso(t), "passed", json.dumps(self.install),
-                                                     json.dumps(self.results, ensure_ascii=False)))])
+        self.status = "passed"
+        self.store.tx([("UPDATE calibration SET active = 0", ()),
+                       ("INSERT INTO calibration (id, completed_at, status, install, result, active) "
+                        "VALUES (?,?,?,?,?,1)", (f"cal-{int(t)}", iso(t), "passed", json.dumps(self.install),
+                                                 json.dumps(result, ensure_ascii=False)))])
+        if self.on_profile:
+            self.on_profile(profile)
 
-    def _check(self, name):
-        pres = [p for p in self.data["present"] if p is not None]
-        ratio = sum(pres) / len(pres) if pres else 0
-        acts = [a for a in self.data["act"] if a is not None]
-        med = float(np.median(acts)) if acts else None
-        if name == "empty_bed":
-            ok = ratio <= 0.1
-            return ok, {"present_ratio": round(ratio, 2), "noise": med,
-                        "reason": None if ok else "빈 침대인데 사람이 감지됐어요 (주변 사람·반려동물·선풍기 확인)"}
-        if name == "presence":
-            dist = [d for d in self.data["distance"] if d is not None]
-            d = float(np.median(dist)) if dist else None
-            ok = ratio >= 0.9 and (d is None or d <= CFG["CALIB_MAX_DISTANCE_M"])
-            return ok, {"present_ratio": round(ratio, 2), "distance_m": d,
-                        "reason": None if ok else "사람이 잘 감지되지 않거나 너무 멀어요 (센서를 침대 쪽으로, 각도 조정)"}
-        breath = [b for b in self.data["breath"] if b is not None]
-        b_ratio = sum(breath) / len(breath) if breath else 0
-        noise = self.results.get("empty_bed", {}).get("noise")
-        ok = ratio >= 0.9 and b_ratio >= CFG["CALIB_MIN_BREATH_RATIO"] and (noise is None or (med or 0) > noise)
-        return ok, {"present_ratio": round(ratio, 2), "breath_ratio": round(b_ratio, 2), "still_ref": med,
-                    "reason": None if ok else "호흡이 충분히 측정되지 않았어요 (거리 줄이기, 이불·장애물 확인)"}
+    def _finish(self, sensor):
+        if not self.data["dyn"]:                                    # 칸별 흔들림이 없는 입력: 재실 여부만 확인
+            pres = [p for p in self.data["present"] if p is not None]
+            ratio = sum(pres) / len(pres) if pres else 0
+            ok = ratio >= 0.9
+            return ok, {"mode": "simple", "present_ratio": round(ratio, 2),
+                        "reason": None if ok else "사람이 감지되지 않았어요. 평소 자는 자리에 누워 다시 시도해 주세요"}, None
+        from iwr_phase import RANGE_STEP, PresenceProfile
+        if len(self.data["dyn"]) < CFG["CALIB_MIN_SAMPLES"]:
+            return False, {"mode": "zone", "reason": "센서 값이 자주 끊겼어요. 센서 연결을 확인한 뒤 다시 시도해 주세요"}, None
+        D = np.array(self.data["dyn"])
+        profile, peak, med = PresenceProfile.from_lying(D)
+        peak_ratio = float(med[peak] / np.median(med)) if np.median(med) > 0 else 0.0
+        breath = sum(self.data["breath"]) / len(self.data["breath"])
+        info = {"mode": "zone", "distance_m": round(peak * RANGE_STEP, 2), "peak_ratio": round(peak_ratio, 1),
+                "breath_ratio": round(breath, 2), "samples": len(D), "reason": None}
+        if peak_ratio < CFG["CALIB_MIN_PEAK_RATIO"]:
+            info["reason"] = "누운 사람이 잘 감지되지 않았어요. 센서가 몸통을 향하는지, 너무 멀지 않은지 확인해 주세요"
+        elif breath < CFG["CALIB_MIN_BREATH_RATIO"]:
+            info["reason"] = "호흡이 충분히 측정되지 않았어요. 가만히 누워 다시 시도해 주세요 (이불·장애물, 주변의 움직이는 물건 확인)"
+        if info["reason"]:
+            return False, info, None
+        profile.update_floor(sensor.get("floor") if sensor else None)     # 눕기 전에 이미 본 빈 침대 값이 있으면 바로 씀
+        info["profile"] = profile.to_dict()
+        return True, info, profile
 
 
 # ====================================================================== 4. 세션 · 알람 · 코칭
@@ -729,7 +764,9 @@ class Board:
         self.act_scale = getattr(self.engine.transform, "scale", 1.0)   # 엔진이 변환된 신호를 쓰면 1초 움직임도 같은 크기로 맞춤 (IWR 위상으로 학습한 모델은 엔진이 변환을 끔)
         self.model_name = os.path.basename(model_prefix)
         self.state = StateMachine(self._on_state, CFG)
-        self.calib = Calibration(store)
+        self.calib = Calibration(store, on_profile=self._apply_profile)
+        self.tracker = None                   # IWR 입력일 때의 IWRTracker (attach_tracker)
+        self._floor_checked = 0
         self.sessions = Sessions(store)
         self.settings = store.settings()
         self.lock = threading.RLock()
@@ -745,6 +782,33 @@ class Board:
         self.away_since = None
         self.dev_hold = False                 # /dev/state로 상태를 정하면 센서로 바꾸지 않음 (시연용)
         self.dev_synced = None                # /dev/flags로 시각 동기 표시를 강제
+
+    # ---------------------------------------------- 설치 보정의 재실 기준 (ADR-0011)
+    def attach_tracker(self, tracker):
+        """IWR 입력의 추적기를 연결하고, 저장된 보정이 있으면 그 재실 기준을 적용"""
+        self.tracker = tracker
+        if tracker is not None:
+            tracker.set_profile(self.calib.active_presence())
+
+    def _apply_profile(self, profile):
+        if self.tracker is not None:
+            self.tracker.set_profile(profile)
+
+    def _calib_sensor(self):
+        tr = self.tracker
+        if tr is None or tr.dyn is None:
+            return None
+        from iwr_phase import BREATH_REG_MIN
+        return {"dyn": tr.dyn, "breath": tr.reg is not None and tr.reg >= BREATH_REG_MIN, "floor": tr.floor.bins()}
+
+    def _check_floor(self, t):
+        """평소에 본 빈 침대 값으로 재실 기준을 다듬고, 바뀌면 저장"""
+        tr = self.tracker
+        if tr is None or tr.profile is None or t - self._floor_checked < CFG["CALIB_FLOOR_CHECK_SEC"]:
+            return
+        self._floor_checked = t
+        if tr.profile.update_floor(tr.floor.bins(), tr.floor.full_day):
+            self.calib.save_presence(tr.profile)
 
     # ---------------------------------------------- 상태 바뀜 → 세션·이벤트
     def _on_state(self, kind, t, data):
@@ -790,7 +854,9 @@ class Board:
             self.big_seconds = (self.big_seconds + [int(big)])[-60:]
             if not self.dev_hold:
                 self.state.on_second(t, present, big, sensor_ok, present_fast)
-            self.calib.on_second(t, present, distance, act, breath_ok)
+            self.calib.on_second(t, present if sensor_ok else None, self._calib_sensor() if sensor_ok else None)
+            if sensor_ok:
+                self._check_floor(t)
 
             if truth is not None:
                 self.truth_buf = (self.truth_buf + [truth])[-60:]
@@ -874,6 +940,7 @@ class Board:
             st = self.state.state
             in_bed = st in ("IN_BED_AWAKE", "ASLEEP")
             prof = self.calib.active_profile()
+            pres = self.tracker.profile if self.tracker is not None else None
             return {
                 "state": st,
                 "display_state": self.state.shown,      # 표시용: 침대를 나오면 state 보다 먼저 'AWAY'. 그 밖에는 state 와 같음
@@ -889,8 +956,12 @@ class Board:
                 "next_alarm": self.next_alarm(),
                 "time_synced": self.synced,
                 "smartthings_connected": smartthings_connected,
+                # stage: 재실 기준의 단계. provisional = 누운 값만 있음(빈 침대 값을 아직 못 봄), confirmed = 빈 침대 값까지 반영,
+                #        null = 보정이 없거나 재실 기준을 만들지 않는 입력.  needs_recalibration: 하루를 봐도 침대 칸이 조용해진 적이 없음
                 "calibration": {"has_profile": prof is not None,
-                                "completed_at": prof["completed_at"] if prof else None},
+                                "completed_at": prof["completed_at"] if prof else None,
+                                "stage": ("confirmed" if pres.confirmed else "provisional") if pres is not None else None,
+                                "needs_recalibration": bool(pres is not None and pres.stale)},
             }
 
     # ---------------------------------------------- 시연용 (--dev)
@@ -1249,6 +1320,9 @@ def main():
     if args.source in ("iwr", "iwr-file") and not args.no_convert:
         from iwr_phase import to_train_domain as transform
     board = Board(store, model, sfreq, scripted=(args.source == "fake" and not args.use_model), transform=transform)
+    board.attach_tracker(getattr(src, "tracker", None))      # 저장된 설치 보정이 있으면 재실 기준을 적용
+    if board.tracker is not None and board.tracker.profile is not None:
+        print(f"설치 보정의 재실 기준 적용: {board.tracker.profile.to_dict()}")
     want = (board.engine.meta.get("tracker") or {}).get("static", "") if args.source in ("iwr", "iwr-file") else ""
     if want and want != args.static:                    # 모델이 학습 때 본 위상과 다른 방식으로 위상을 만들면 정확도가 크게 떨어짐
         print(f"주의: 모델 {os.path.basename(model)}은 --static {want} 로 만든 위상으로 학습됐는데 지금은 --static {args.static} 입니다.")

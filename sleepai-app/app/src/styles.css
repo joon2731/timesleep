@@ -116,6 +116,8 @@ button.li:disabled { cursor: default; }
 /* 단독 면 (목록이 아닌 내용 덩어리) */
 .panel { background: var(--surface); border-radius: 20px; padding: 18px 16px 16px; }
 .note { background: var(--surface); border-radius: 16px; padding: 14px 16px; font-size: 14.5px; }
+.tips { margin: 8px 0 0; padding-left: 18px; color: var(--muted); line-height: 1.55; }
+.tips li + li { margin-top: 4px; }
 .callout {
   display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border-radius: 14px;
   background: var(--raise); font-size: 13.5px; line-height: 1.45;

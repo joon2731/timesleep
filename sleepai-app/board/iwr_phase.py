@@ -35,6 +35,26 @@ PRESENCE_OFF_HOLD = 10
 # 표시용 빠른 나감: 나감 기준 아래가 이만큼 이어지면 present_fast 를 False 로 (present 는 위 PRESENCE_OFF_HOLD 그대로).
 # 수면 판정·세션 기록은 present 만 쓰고, present_fast 는 앱에 '침대에 없음'을 일찍 보여 주는 데만 씀 (server.py의 display_state)
 PRESENCE_FAST_OFF_HOLD = 5
+# ---------------------------------------------------------------- 설치 보정으로 정하는 재실 기준 (ADR-0011)
+# 위의 비율(사람 칸 / 전체 칸 중앙값)은 방마다 다르고, 침대 밖 1.5m 안에서 움직이는 사람도 '사람 칸'으로 잡는다.
+# 보정을 하면 대신 '침대 칸의 흔들림'을 직접 본다 (12-14 실측: 누움 최저 약 55, 침대 밖·근처에 사람 있음 최고 약 1.4).
+#   침대 칸: 누웠을 때 가장 크게 흔들린 칸과, 그 칸의 PROFILE_ZONE_FRAC 이상으로 흔들린 이어진 칸들
+#   점수: 침대 칸들의 흔들림 중 최대 (최근 PRESENCE_SEC초 창. 위 비율과 같은 dyn)
+#   나감 기준: 빈 침대 값을 알면 그 값 × PROFILE_FLOOR_MULT, 모르면 누운 최저 / PROFILE_OFF_DIV ('있음' 쪽으로 여유)
+#   들어옴 기준: 나감 기준 × PROFILE_ON_MULT.  표시용 빠른 나감 기준: 나감 기준 × PROFILE_FAST_MULT
+#   빈 침대 값: 보정 때 재지 않고, 평소에 칸마다 가장 조용했던 값을 기억해 둔 것 (FloorTracker)
+#   기준을 누운 값이 아니라 빈 침대 값에 붙이는 이유: 누운 값은 그때 얼마나 가만히 있었는지에 따라 크게 달라짐
+#   (12-14 같은 사람·같은 자리: 1분 녹화의 5% 값 484, 5분 녹화 첫 1분 112, 5분 전체 최저 64). 빈 침대 값은 0.7~1.4로 안정적
+# ★ 숫자는 한 방·한 설치의 녹화 4개에서 나옴. 잠든 사람의 값, 아무도 없는 방, 다른 방에서는 확인하지 못함
+PROFILE_ZONE_FRAC = 0.5
+PROFILE_FLOOR_MULT = 8.0     # 실측: 침대 밖에서 사람이 근처에 있을 때 최고가 빈 침대 값(최저)의 약 2배 → 그 4배
+PROFILE_OFF_DIV = 30.0       # 실측: 누운 값이 녹화마다 7.5배 차이 → 5% 값의 1/30 이면 가장 조용했던 녹화의 최저보다 4배 아래
+PROFILE_ON_MULT = 2.0
+PROFILE_FAST_MULT = 2.0
+PROFILE_MIN_GAP = 30.0       # 누운 최저 / 빈 침대 값이 이 이상이어야 빈 침대 값으로 인정 (나감 기준이 누운 최저의 1/3.75 아래에 놓임)
+FLOOR_BUCKET_SEC = 3600      # 빈 침대 값: 이 길이의 묶음마다 칸별 최저를 적고
+FLOOR_BUCKETS = 24           # 최근 이만큼의 묶음에서 가장 낮은 값을 씀 (하루가 지나면 환경 변화를 따라감)
+FLOOR_HOLD_SEC = 10          # 이 시간 내내 조용했던 값만 빈 침대 값 후보로 씀
 BREATH_REG_MIN = 0.15
 BUF_SEC = 30
 PRESENCE_SEC = 10
@@ -58,6 +78,125 @@ def find_person_bin(z):
     lo, hi = int(SEARCH_M[0] / RANGE_STEP), int(SEARCH_M[1] / RANGE_STEP)
     dyn = np.abs(z - z.mean(axis=0)).mean(axis=(0, 2))
     return lo + int(np.argmax(dyn[lo:hi])), dyn
+
+def search_bins():
+    return int(SEARCH_M[0] / RANGE_STEP), int(SEARCH_M[1] / RANGE_STEP)
+
+
+class FloorTracker:
+    """칸마다 가장 조용했던 흔들림(빈 침대 값 후보)을 기억. 매초 최근 10초 창의 칸별 흔들림을 받음.
+    한두 초만 낮게 나온 값에 끌려가지 않도록, FLOOR_HOLD_SEC초 내내 그 아래였던 값(그 동안의 최대)만 최저 후보로 씀"""
+
+    def __init__(self):
+        self.recent = deque(maxlen=FLOOR_HOLD_SEC)
+        self.cur = None                 # 지금 묶음의 칸별 최저
+        self.cur_n = 0
+        self.past = deque(maxlen=FLOOR_BUCKETS)
+
+    def push(self, dyn):
+        d = np.asarray(dyn, dtype=float)
+        if self.recent and self.recent[-1].shape != d.shape:           # 설정 파일이 바뀌어 칸 수가 달라짐 → 처음부터
+            self.recent.clear(); self.past.clear()
+            self.cur, self.cur_n = None, 0
+        self.recent.append(d)
+        if len(self.recent) < FLOOR_HOLD_SEC:
+            return
+        quiet = np.max(self.recent, axis=0)
+        self.cur = quiet if self.cur is None else np.minimum(self.cur, quiet)
+        self.cur_n += 1
+        if self.cur_n >= FLOOR_BUCKET_SEC:
+            self.past.append(self.cur)
+            self.cur, self.cur_n = None, 0
+
+    @property
+    def full_day(self):
+        return len(self.past) >= FLOOR_BUCKETS
+
+    def bins(self):
+        """칸별 최저. 아직 본 시간이 짧으면 None"""
+        rows = list(self.past) + ([self.cur] if self.cur is not None else [])
+        return np.min(rows, axis=0) if rows else None
+
+
+class PresenceProfile:
+    """설치 보정 결과: 침대 칸과 누운 최저 점수, (알게 되면) 빈 침대 값. 재실 기준은 여기서 계산"""
+
+    def __init__(self, zone, lying_low, floor=None, n_bins=None):
+        self.zone = (int(zone[0]), int(zone[1]))       # 칸 번호 [시작, 끝)
+        self.lying_low = float(lying_low)
+        self.floor = None if floor is None else float(floor)
+        self.n_bins = n_bins                           # 보정 때의 거리 칸 수 (설정 파일이 바뀌면 이 보정을 쓰지 않음)
+        self.stale = False                             # 하루를 봐도 침대 칸이 조용해진 적이 없음 → 다시 보정 필요
+
+    @classmethod
+    def from_lying(cls, D):
+        """D: 누워 있는 동안의 (창, 칸) 흔들림. 침대 칸과 누운 최저 점수(5% 값)를 정함"""
+        D = np.asarray(D, dtype=float)
+        lo, hi = search_bins()
+        med = np.median(D, axis=0)
+        peak = lo + int(np.argmax(med[lo:hi]))
+        need = PROFILE_ZONE_FRAC * med[peak]
+        a = b = peak
+        while a - 1 >= lo and med[a - 1] >= need:
+            a -= 1
+        while b + 1 < hi and med[b + 1] >= need:
+            b += 1
+        score = D[:, a:b + 1].max(axis=1)
+        return cls((a, b + 1), np.percentile(score, 5), n_bins=D.shape[1]), peak, med
+
+    @property
+    def confirmed(self):
+        return self.floor is not None
+
+    @property
+    def off(self):
+        if self.floor is None:
+            return self.lying_low / PROFILE_OFF_DIV
+        return self.floor * PROFILE_FLOOR_MULT
+
+    @property
+    def on(self):
+        return self.off * PROFILE_ON_MULT
+
+    @property
+    def fast_off(self):
+        return self.off * PROFILE_FAST_MULT
+
+    def score(self, dyn):
+        return float(np.max(dyn[self.zone[0]:self.zone[1]]))
+
+    def peak_bin(self, dyn):
+        return self.zone[0] + int(np.argmax(dyn[self.zone[0]:self.zone[1]]))
+
+    def update_floor(self, floor_bins, full_day=False):
+        """평소에 본 칸별 최저로 빈 침대 값을 고침. 누운 값과 충분히 떨어져 있을 때만 인정. 값이 눈에 띄게 바뀌면 True"""
+        if floor_bins is None or len(floor_bins) < self.zone[1]:
+            return False
+        seen = float(np.max(floor_bins[self.zone[0]:self.zone[1]]))
+        if not full_day and self.floor is not None:
+            seen = min(seen, self.floor)                       # 하루를 다 보기 전에는 더 낮은 값만 받아들임
+        before = (self.floor, self.stale)
+        if seen > 0 and self.lying_low / seen >= PROFILE_MIN_GAP:
+            self.stale = False
+            if self.floor is None or abs(seen - self.floor) > 0.1 * self.floor:
+                self.floor = seen
+        elif full_day:
+            self.floor, self.stale = None, True
+        return (self.floor, self.stale) != before
+
+    def to_dict(self):
+        r = lambda x: None if x is None else float(f"{x:.6g}")          # 유효 숫자 6자리 (값의 크기는 센서 설정에 따라 달라짐)
+        return {"zone": list(self.zone), "zone_m": [round(self.zone[0] * RANGE_STEP, 2), round(self.zone[1] * RANGE_STEP, 2)],
+                "lying_low": r(self.lying_low), "floor": r(self.floor), "n_bins": self.n_bins,
+                "off": r(self.off), "on": r(self.on), "fast_off": r(self.fast_off),
+                "stage": "confirmed" if self.confirmed else "provisional", "stale": self.stale}
+
+    @classmethod
+    def from_dict(cls, d):
+        p = cls(d["zone"], d["lying_low"], d.get("floor"), d.get("n_bins"))
+        p.stale = bool(d.get("stale", False))
+        return p
+
 
 # ---------------------------------------------------------------- 정지 반사 빼기
 # 히트맵 값 = 정지 반사(벽·침대·몸의 안 움직이는 부분) + 가슴 반사. 가슴이 움직이면 가슴 반사만 원을 그리며 돎.
@@ -106,7 +245,8 @@ def to_phase(z, fs, person_bin, mode=None):
     return best[2], best[1], None
 
 def presence(dyn, person_bin):
-    return float(dyn[person_bin] / np.median(dyn))
+    med = np.median(dyn)
+    return float(dyn[person_bin] / med) if med > 0 else 0.0      # 전체 칸이 전혀 안 흔들리면(켠 직후 등) 0으로 나누지 않음
 
 # ---------------------------------------------------------------- 학습 데이터와 같은 종류의 신호로 바꾸기
 # 모델은 SLEEPBRL(3.6~4.0GHz 연속파)의 I/Q를 주성분 한 줄로 눌러 만든 신호로 학습됨 (1_train/extract_features.py의 iq_to_phase).
@@ -140,6 +280,11 @@ class IWRTracker:
         self.presence_mode = PRESENCE_MODE if presence == "default" else presence
         self.present = False           # 지금 재실로 보고 있는지 ("hyst"에서 이력으로 씀)
         self.present_fast = None       # 표시용 재실: present 보다 먼저 False 가 됨 (PRESENCE_FAST_OFF_HOLD). 판정 전에는 None
+        self.profile = None            # 설치 보정 결과 (PresenceProfile). 없으면 위의 비율 방식 그대로
+        self.dyn = None                # 마지막 1초에 잰 칸별 흔들림 (최근 PRESENCE_SEC초 창)
+        self.score = None              # 보정이 있을 때: 침대 칸 흔들림의 최대
+        self.fast_low_run = 0          # 보정이 있을 때: 빠른 나감 기준 아래가 이어진 초
+        self.floor = FloorTracker()    # 칸별로 가장 조용했던 값 (빈 침대 값 후보)
         self.ratio = None              # 마지막 1초의 '사람 칸 흔들림 / 전체 칸 중앙값'
         self.reg = None                # 마지막 1초에 잰 호흡 규칙성 (최근 30초 위상의 호흡 대역 봉우리 비율)
         self.low_run = 0               # 나감 기준 아래가 이어진 초
@@ -200,6 +345,27 @@ class IWRTracker:
             self.prev_z, self.cum = None, 0.0
         self.since_pick = 0
 
+    def set_profile(self, profile):
+        """설치 보정 결과를 적용(None이면 비율 방식으로 되돌림). 지금의 재실 여부는 그대로 두고 다음 초부터 새 기준으로 봄"""
+        self.profile = profile
+        self.low_run = self.mid_run = self.fast_low_run = 0
+
+    def _profile_ok(self):
+        p = self.profile
+        return p is not None and self.dyn is not None and (p.n_bins in (None, len(self.dyn))) and p.zone[1] <= len(self.dyn)
+
+    def _update_presence_profile(self, score):
+        p = self.profile
+        if self.present:
+            self.low_run = self.low_run + 1 if score < p.off else 0
+            self.fast_low_run = self.fast_low_run + 1 if score < p.fast_off else 0
+            if self.low_run >= PRESENCE_OFF_HOLD:
+                self.present = False
+        elif score >= p.on:
+            self.present, self.low_run, self.fast_low_run = True, 0, 0
+        self.present_fast = bool(self.present and self.fast_low_run < PRESENCE_FAST_OFF_HOLD)
+        return self.present
+
     def _update_presence(self, ratio):
         present = self._update_present(ratio)
         self.present_fast = bool(present and (self.presence_mode == "ratio" or self.low_run < PRESENCE_FAST_OFF_HOLD))
@@ -258,7 +424,15 @@ class IWRTracker:
         recent = self._hist(last=int(round(PRESENCE_SEC * self.fs)))
         pb, dyn = find_person_bin(recent)
         self.ratio = presence(dyn, pb)
-        present = self._update_presence(self.ratio)
+        self.dyn = dyn
+        self.floor.push(dyn)
+        if self._profile_ok():                                         # 설치 보정이 있으면 침대 칸의 흔들림으로 판정
+            self.score = self.profile.score(dyn)
+            pb = self.profile.peak_bin(dyn)
+            present = self._update_presence_profile(self.score)
+        else:
+            self.score = None
+            present = self._update_presence(self.ratio)
         distance = round(pb * RANGE_STEP, 3) if present else None
         if self.static is None:
             line = antenna_mean_phase(zb, None)

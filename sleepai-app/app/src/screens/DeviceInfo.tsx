@@ -14,6 +14,15 @@ function calibLabel(iso: string): string {
   return `${d.getMonth() + 1}/${d.getDate()} ${hm(iso)} 완료`;
 }
 
+/** 보정 뒤 보드가 스스로 재는 빈 침대 값의 진행 단계 (ADR-0011). 단계를 주지 않는 보드면 null */
+function calibStage(c: Status['calibration']): string | null {
+  if (!c.has_profile) return null;
+  if (c.needs_recalibration) return '다시 보정이 필요해요';
+  if (c.stage === 'provisional') return '자동 보정 중 · 침대를 한 번 비우면 끝나요';
+  if (c.stage === 'confirmed') return '자동 보정 완료';
+  return null;
+}
+
 export default function DeviceInfo() {
   const nav = useNavigate();
   const conn = useConn();
@@ -70,6 +79,9 @@ export default function DeviceInfo() {
               {st?.calibration.has_profile && st.calibration.completed_at
                 ? calibLabel(st.calibration.completed_at)
                 : '아직 보정하지 않았어요'}
+              {st && calibStage(st.calibration) && (
+                <span className="small muted" style={{ display: 'block' }}>{calibStage(st.calibration)}</span>
+              )}
             </span>
             <span className="v">
               {st?.calibration.has_profile ? '다시 보정' : '보정하기'}

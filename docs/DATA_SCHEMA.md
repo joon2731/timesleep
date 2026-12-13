@@ -33,6 +33,15 @@
 - 실제 보드 서버(`sleepai-app/board`)만 이 값을 준다. 가짜 보드 서버는 주지 않으며, 앱은 값이 없으면 `state`를 보여 준다.
 - 바뀌는 시간(빠른 나감 5초 + 5초, 확정 나감 10초 + 20초)은 실험 전 값이다. 실제 녹화로 확인하지 않았다 — [인수인계 문서](BOARD_CALIBRATION_HANDOFF.md#9-표시용-빠른-나감-2026-12-14-추가).
 
+### 설치 보정 (프로토타입 초안, 2026-12-14)
+
+[ADR-0011](adr/0011-calibration-lying-only.md)에 따라 필드를 더했다. 기존 필드는 그대로다.
+
+- `/status.calibration.stage`: 재실 기준의 단계. `provisional`(누운 값만 있음), `confirmed`(빈 침대 값까지 반영), `null`(보정이 없거나 재실 기준을 만들지 않는 입력).
+- `/status.calibration.needs_recalibration`: 하루를 봐도 침대가 비어 보인 적이 없어 다시 보정해야 하면 `true`.
+- `/calibration`: `steps`는 한 단계(`lying`). 진행 중에는 `seconds_left`, 실패하면 `reason`, 통과하면 `result`(`distance_m`: 누운 사람을 본 거리, `stage`).
+- 보드 DB의 `calibration.result`에 침대 칸·누운 값·빈 침대 값·기준값을 JSON으로 저장한다. 값의 크기는 센서 설정에 따라 달라지므로 형식은 미확정이다.
+
 ## 30초 판정 (프로토타입 초안)
 
 - 세션 상세의 판정 기록은 `sleep` / `wake` / `away` / `none`(판정 없음) 라벨과 수면 확률(0~1, 없으면 null)을 갖는다.

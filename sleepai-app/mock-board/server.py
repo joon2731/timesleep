@@ -171,11 +171,9 @@ CALIB = {
     "active_profile": None,  # {"id", "completed_at", "install"}
     "install": None,
 }
-# 시연용으로 실제(1분·1분·2분)보다 짧게 잡은 단계별 시간(초)
+# 설치 보정은 누운 상태 한 번만 잰다 (ADR-0011). 실제 보드는 90초, 시연용은 짧게
 CALIB_STEPS = [
-    ("empty_bed", "침대를 비우고 주변에서 비켜서 주세요", 5),
-    ("presence", "평소처럼 누워 주세요", 5),
-    ("still", "가만히 누워 있어 주세요", 8),
+    ("lying", "평소 자는 자리에 평소 자세로 누워, 끝날 때까지 가만히 있어 주세요", 12),
 ]
 
 
@@ -475,6 +473,8 @@ def status(_: str = Depends(auth)):
         "calibration": {
             "has_profile": CALIB["active_profile"] is not None,
             "completed_at": CALIB["active_profile"]["completed_at"] if CALIB["active_profile"] else None,
+            "stage": "confirmed" if CALIB["active_profile"] else None,
+            "needs_recalibration": False,
         },
     }
 
@@ -627,21 +627,24 @@ def _calib_view() -> dict:
         "steps": [{"key": k, "guide": g} for k, g, _ in CALIB_STEPS],
         "step_index": None,
         "progress": 0.0,
+        "seconds_left": None,
     }
+    # 실제 보드는 누운 사람을 본 거리와 재실 기준의 단계를 돌려준다. 가짜 보드는 고정값
+    done = {"result": {"distance_m": 0.5, "stage": "confirmed"}}
     if CALIB["status"] != "running":
         if CALIB["status"] == "passed":
-            view["progress"] = 1.0
+            view.update(progress=1.0, **done)
         return view
     elapsed = _time.time() - CALIB["started_at"]
     total = sum(sec for _, _, sec in CALIB_STEPS)
-    if elapsed >= total:  # 3단계를 모두 통과한 것으로 처리
+    if elapsed >= total:  # 통과한 것으로 처리
         CALIB["status"] = "passed"
         CALIB["active_profile"] = {
             "id": f"cal-{int(_time.time())}",
             "completed_at": iso(now()),
             "install": CALIB["install"],
         }
-        view.update(status="passed", progress=1.0, active_profile=CALIB["active_profile"])
+        view.update(status="passed", progress=1.0, active_profile=CALIB["active_profile"], **done)
         return view
     acc = 0
     for i, (_, _, sec) in enumerate(CALIB_STEPS):
@@ -650,6 +653,7 @@ def _calib_view() -> dict:
             break
         acc += sec
     view["progress"] = round(elapsed / total, 3)
+    view["seconds_left"] = max(int(total - elapsed), 0)
     return view
 
 

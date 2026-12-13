@@ -32,7 +32,14 @@ export interface Status {
   next_alarm: { earliest: string; latest: string; status: string } | null;
   time_synced: boolean;
   smartthings_connected: boolean;
-  calibration: { has_profile: boolean; completed_at: string | null };
+  calibration: {
+    has_profile: boolean;
+    completed_at: string | null;
+    /** 재실 기준의 단계 (ADR-0011). provisional: 누운 값만 있음, confirmed: 빈 침대 값까지 반영. 보정이 없거나 값을 주지 않는 보드면 null/없음 */
+    stage?: 'provisional' | 'confirmed' | null;
+    /** 하루를 봐도 침대가 비어 보인 적이 없어 다시 보정해야 함 */
+    needs_recalibration?: boolean;
+  };
 }
 
 /** 요일별 수면 일정 하나 (ADR-0010). 계획 수면 = 취침 → 가장 이른 기상 */
@@ -124,4 +131,10 @@ export interface Calibration {
   steps: { key: string; guide: string }[];
   step_index: number | null;
   progress: number;
+  /** 진행 중일 때 남은 시간(초) */
+  seconds_left?: number | null;
+  /** 실패 이유 */
+  reason?: string;
+  /** 통과했을 때: 누운 사람을 본 거리와 재실 기준의 단계 */
+  result?: { distance_m: number | null; stage: 'provisional' | 'confirmed' | null };
 }
