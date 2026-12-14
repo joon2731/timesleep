@@ -62,12 +62,15 @@ export default function History() {
             </div>
             <DayChart days={days} />
           </section>
-          <div className="list">
-            {[...days].reverse().map((d) => <DayRow key={d.date} day={d} />)}
+          {/* 기간·그래프는 고정하고 날짜 목록만 스크롤한다 */}
+          <div className="scrollarea">
+            <div className="list">
+              {[...days].reverse().map((d) => <DayRow key={d.date} day={d} />)}
+            </div>
+            <p className="small muted">
+              날짜는 잠에서 깬 날 기준이에요. 점선 칸은 기록이 없는 날로, 0시간과 구분해요. 연한 부분은 낮잠이에요.
+            </p>
           </div>
-          <p className="small muted">
-            날짜는 잠에서 깬 날 기준이에요. 점선 칸은 기록이 없는 날로, 0시간과 구분해요. 연한 부분은 낮잠이에요.
-          </p>
         </>
       )}
     </Screen>

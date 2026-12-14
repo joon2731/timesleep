@@ -6,7 +6,7 @@ import GoalLines from '../components/GoalLines';
 import type { DaySummary, SleepDebt } from '../types';
 import { TIPS_TITLE, tipsFor } from '../sleepTips';
 import { queueSettings } from '../pendingSettings';
-import { Loading, NonMedical, OfflineNote, Screen } from '../ui';
+import { Loading, NonMedical, OfflineNote, Screen, Sheet } from '../ui';
 
 // 설계서 9.2의 상황별 문구
 const MESSAGE: Record<SleepDebt['status'], string> = {
@@ -32,8 +32,8 @@ function WeekBars({ days }: { days: DaySummary[] }) {
   const slot = (W - left * 2) / days.length;
   const bw = Math.min(26, slot * 0.56);
   return (
-    <section className="chartbox">
-      <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label="최근 7일 수면과 목표">
+    <section className="chartbox flex">
+      <svg viewBox={`0 0 ${W} ${H}`} className="chart" role="img" aria-label="최근 7일 수면과 목표. 점선은 그날 목표, 호박색 칸은 모자란 만큼, 초록은 더 잔 만큼, 점선 칸은 기록이 없는 날">
         <line x1={left} x2={W - left} y1={base} y2={base} className="base" />
         {days.map((d, i) => {
           const cx = left + slot * i + slot / 2;
@@ -67,6 +67,13 @@ function WeekBars({ days }: { days: DaySummary[] }) {
         })}
         <GoalLines goals={days.map((d) => d.goal_minutes)} left={left} slot={slot} y={y} />
       </svg>
+      {/* 설명 문단 대신 범례 한 줄 (더 잔 날이 모자란 날을 채운다는 설명은 계산 방법 시트에 있다) */}
+      <div className="chart-legend" aria-hidden>
+        <span><i className="goal" />목표</span>
+        <span><i className="gap" />모자람</span>
+        <span><i className="over" />더 잠</span>
+        <span><i className="miss" />기록 없음</span>
+      </div>
     </section>
   );
 }
@@ -79,7 +86,7 @@ export default function Coaching() {
   const [showHow, setShowHow] = useState(false);
   const [answer, setAnswer] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [allTips, setAllTips] = useState(false);
+  const [tipIdx, setTipIdx] = useState(0);
 
   useEffect(() => {
     board.sleepDebt().then(setD).catch((e) => setError(e.message));
@@ -110,6 +117,7 @@ export default function Coaching() {
   };
 
   const tips = tipsFor(d.status);
+  const tip = tips.length ? tips[tipIdx % tips.length] : null;
   const clock = (m: number) => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`;
 
   return (
@@ -121,20 +129,16 @@ export default function Coaching() {
         ) : (
           <p className="debt">{d.debt_minutes === null ? '자료가 부족해요' : MESSAGE[d.status]}</p>
         )}
-        <p className="small muted" style={{ marginTop: 6 }}>
-          {dateLabel(d.period.from)} – {dateLabel(d.period.to)}, 유효한 날 <span className="num">{d.valid_days}</span>일
-          {d.status === 'insufficient' && '. 유효한 날이 3일 이상이면 계산해요.'}
-        </p>
+        <div className="period">
+          <p className="small muted">
+            {dateLabel(d.period.from)} – {dateLabel(d.period.to)}, 유효한 날 <span className="num">{d.valid_days}</span>일
+            {d.status === 'insufficient' && '. 3일 이상이면 계산해요.'}
+          </p>
+          <button className="link" onClick={() => setShowHow(true)}>계산 방법</button>
+        </div>
       </section>
 
-      {week && week.length > 0 && (
-        <>
-          <WeekBars days={week.slice(-7)} />
-          <p className="small muted" style={{ marginTop: -12 }}>
-            점선은 그날 목표예요. 호박색 칸은 모자란 만큼, 초록은 목표보다 더 잔 만큼이에요. 점선 칸은 기록이 없는 날이에요. 더 잔 날은 모자란 날을 채워 줘요.
-          </p>
-        </>
-      )}
+      {week && week.length > 0 && <WeekBars days={week.slice(-7)} />}
 
       {d.suggestion && (
         <section className="suggest">
@@ -147,8 +151,8 @@ export default function Coaching() {
           <p className="small muted">
             늘린 목표를 채우려면 <span className="num">{d.suggestion.recommended_bedtime}</span>쯤 눕는 걸 권해요.
           </p>
-          {answer ? <p className="small ok" style={{ marginTop: 14 }} role="status">{answer}</p> : (
-            <div className="btns" style={{ marginTop: 14 }}>
+          {answer ? <p className="small ok" style={{ marginTop: 10 }} role="status">{answer}</p> : (
+            <div className="btns" style={{ marginTop: 10 }}>
               <button className="btn primary" disabled={busy} onClick={accept}>{fmtMin(d.suggestion.add_minutes)} 늘리기</button>
               <button className="btn" disabled={busy} onClick={() => setAnswer('목표를 그대로 뒀어요.')}>그대로 두기</button>
             </div>
@@ -156,39 +160,38 @@ export default function Coaching() {
         </section>
       )}
       {!d.suggestion && d.debt_minutes !== null && d.debt_minutes > 0 && (
-        <p className="muted" style={{ marginTop: -8 }}>{MESSAGE[d.status]}</p>
+        <p className="muted">{MESSAGE[d.status]}</p>
       )}
 
-      <div>
-        <button className="link" aria-expanded={showHow} onClick={() => setShowHow(!showHow)}>
-          계산 방법 {showHow ? '접기' : '보기'}
-        </button>
-        {showHow && (
-          <p className="small muted" style={{ marginTop: 6 }}>
+      {/* 습관 안내는 한 장씩 넘겨 본다 (목록을 펼치면 화면이 길어진다) */}
+      {tip && (
+        <section className="tipcard" aria-live="polite">
+          <div className="tiphead">
+            <h3>{TIPS_TITLE[d.status]} <span className="num">{tipIdx % tips.length + 1}/{tips.length}</span></h3>
+            {tips.length > 1 && (
+              <button className="link" onClick={() => setTipIdx(tipIdx + 1)}>다음</button>
+            )}
+          </div>
+          <b>{tip.title}</b>
+          <p>{tip.body}</p>
+        </section>
+      )}
+      <p className="foot">일반적인 수면 습관 안내예요. 잠 문제가 오래 이어지면 전문가와 상담해 보세요.</p>
+      <NonMedical />
+
+      {showHow && (
+        <Sheet title="계산 방법" onClose={() => setShowHow(false)}>
+          <p>
             유효한 날의 ‘목표 − 그날 수면 합계’를 모두 더해요. 목표보다 더 잔 날은 모자란 날을
             채워 주고, 합이 0보다 작으면 0으로 봐요. 기록이 없는 날과 판정 없는 시간이 많은 날은 빼요. 유효한 날이 3일보다 적으면
             ‘자료 부족’으로 표시해요.
           </p>
-        )}
-      </div>
-
-      <section className="sec">
-        <h3>{TIPS_TITLE[d.status]}</h3>
-        <div className="list">
-          {tips.slice(0, allTips ? undefined : 3).map((t) => (
-            <div key={t.id} className="li stack"><b>{t.title}</b><span>{t.body}</span></div>
-          ))}
-        </div>
-        {tips.length > 3 && (
-          <button className="link" style={{ marginTop: 8 }} aria-expanded={allTips} onClick={() => setAllTips(!allTips)}>
-            {allTips ? '접기' : `${tips.length - 3}개 더 보기`}
-          </button>
-        )}
-      </section>
-      <p className="foot">
-        일반적인 수면 습관 안내예요. 잠 문제가 오래 이어지면 전문가와 상담해 보세요.
-      </p>
-      <NonMedical />
+          <p style={{ marginTop: 10 }}>
+            그래프의 점선은 그날 목표예요. 호박색 칸은 모자란 만큼, 초록은 목표보다 더 잔 만큼이고, 점선 칸은 기록이 없는 날이에요.
+          </p>
+          <button className="btn" style={{ marginTop: 18 }} onClick={() => setShowHow(false)}>닫기</button>
+        </Sheet>
+      )}
     </Screen>
   );
 }

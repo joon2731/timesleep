@@ -15,7 +15,8 @@ export function Screen(props: {
   const nav = useNavigate();
   const showTop = props.title || props.back || props.head;
   return (
-    <div className="screen">
+    // 탭 화면은 한 화면 높이에 맞춰 페이지가 스크롤되지 않게 한다 (스크롤이 필요한 부분만 .scrollarea로 따로 둔다)
+    <div className={props.tabs ? 'screen fit' : 'screen'}>
       {showTop && (
         <header className="top">
           {props.back && (

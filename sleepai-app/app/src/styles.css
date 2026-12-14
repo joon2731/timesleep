@@ -86,6 +86,15 @@ p { margin: 0; }
   padding: 4px 20px calc(24px + env(safe-area-inset-bottom));
 }
 .body.with-tabs { padding-bottom: calc(112px + env(safe-area-inset-bottom)); }
+/* 탭 화면: 한 화면 높이에 고정한다. 내용이 넘치는 아주 작은 화면에서만 본문이 스크롤된다 */
+.screen.fit { height: 100dvh; min-height: 0; overflow: hidden; }
+.screen.fit .body { min-height: 0; overflow-y: auto; gap: 14px; }
+.screen.fit .body.with-tabs { padding-bottom: calc(88px + env(safe-area-inset-bottom)); }
+.screen.fit .li { min-height: 44px; padding: 10px 16px; }
+.screen.fit .sec h3 { margin-bottom: 6px; }
+/* 고정 화면 안에서 혼자 스크롤되는 영역 (기록의 날짜 목록) */
+.scrollarea { flex: 1 1 0; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; border-radius: 16px; }
+.scrollarea .small { margin: 10px 4px 4px; }
 .sec h3 { margin: 0 0 8px; font-size: 13.5px; font-weight: 500; color: var(--muted); }
 .foot { font-size: 12.5px; color: var(--muted); text-align: center; padding-top: 4px; }
 
@@ -248,6 +257,10 @@ button.li:disabled { cursor: default; }
 /* 홈 링 (design/home-ring-draft.html). 안쪽은 오늘 밤, 바깥 얇은 선은 지난밤 */
 .ringcard { display: block; background: var(--surface); border-radius: 24px; padding: 10px 10px 14px; color: var(--ink); }
 .hring { width: 100%; display: block; }
+/* 고정 화면에서는 링이 남는 높이만큼만 커진다 */
+.fit .ringcard { flex: 1 1 0; min-height: 160px; display: flex; flex-direction: column; padding: 8px 10px 10px; }
+.fit .hring { flex: 1 1 0; min-height: 0; height: 100%; }
+.fit .now-state { font-size: 26px; margin: 0 0 4px; }
 .hring .track { fill: none; stroke: var(--raise); stroke-width: 30; }
 .hring .face { fill: var(--bg); }
 .hring .tick { stroke: var(--muted); stroke-width: 1; opacity: .5; }
@@ -374,6 +387,16 @@ a.btn { display: flex; align-items: center; justify-content: center; text-decora
 .avg { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 0 4px 6px; }
 .avg .num { font-size: 26px; }
 .chart { width: 100%; height: auto; display: block; }
+/* 코칭: 그래프가 남는 높이만큼만 차지한다 */
+.chartbox.flex { flex: 1 1 0; min-height: 120px; max-height: 230px; display: flex; flex-direction: column; padding: 10px 10px 4px; }
+.chartbox.flex .chart { flex: 1 1 0; min-height: 0; height: 100%; }
+.chart-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 12px; color: var(--muted); padding: 4px 4px 2px; }
+.chart-legend span { display: inline-flex; align-items: center; gap: 5px; }
+.chart-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.chart-legend i.goal { height: 0; border-top: 2px dashed var(--dawn); border-radius: 0; width: 12px; }
+.chart-legend i.gap { background: var(--dawn-soft); box-shadow: inset 0 0 0 1px var(--dawn); }
+.chart-legend i.over { background: color-mix(in srgb, var(--ok) 60%, var(--surface)); }
+.chart-legend i.miss { box-shadow: inset 0 0 0 1px var(--muted); }
 .chart text { font-family: var(--sans); font-size: 10.5px; fill: var(--muted); }
 .chart text.today { fill: var(--ink); font-weight: 600; }
 .chart .bar { fill: var(--sleep); }
@@ -417,6 +440,16 @@ a.btn { display: flex; align-items: center; justify-content: center; text-decora
 .stat .k { font-size: 12.5px; color: var(--muted); }
 .stat .num { font-size: 21px; display: block; line-height: 1.25; }
 .stat .s { font-size: 12px; color: var(--muted); }
+/* 수면 정보 카드: 시각·수면·각성 등을 같은 모양의 카드로 나란히 둔다 */
+.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.card { background: var(--surface); border-radius: 16px; padding: 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.card .k { display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px; color: var(--muted); }
+.card .k svg.i { width: 14px; height: 14px; }
+.card .num { font-size: 22px; line-height: 1.2; }
+.card .s { font-size: 12px; color: var(--muted); }
+.card.wide { grid-column: 1 / -1; padding: 14px 14px 12px; }
+.card.wide h3 { margin: 0 0 10px; font-size: 13.5px; font-weight: 500; color: var(--muted); }
+.card.wide p { font-size: 14.5px; }
 
 /* ── 코칭 ── */
 .debt { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.4; }
@@ -432,6 +465,23 @@ a.btn { display: flex; align-items: center; justify-content: center; text-decora
 .change .num { font-size: 26px; }
 .change .from { color: var(--muted); text-decoration: line-through; text-decoration-thickness: 1px; }
 .change svg.i { width: 20px; height: 20px; color: var(--muted); }
+.fit .debt { font-size: 18px; line-height: 1.35; }
+.fit .debt .num { font-size: 34px; }
+.fit .suggest { padding: 14px 16px; }
+.fit .suggest h2 { font-size: 15.5px; margin-bottom: 6px; }
+.fit .suggest .change { margin-bottom: 2px; }
+.fit .suggest .change .num { font-size: 22px; }
+.fit .suggest .btn { min-height: 44px; }
+.period { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: 4px; }
+.period .link { font-size: 13px; padding: 0; flex: none; }
+.tipcard { background: var(--surface); border-radius: 16px; padding: 12px 16px; }
+.tipcard .tiphead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.tipcard .tiphead h3 { margin: 0; font-size: 13px; font-weight: 500; color: var(--muted); }
+.tipcard .tiphead .link { font-size: 13px; padding: 0; flex: none; }
+.tipcard b { display: block; font-weight: 600; font-size: 14.5px; margin-top: 4px; }
+.tipcard p { font-size: 13.5px; color: var(--muted); line-height: 1.45; }
+.fit .foot { padding-top: 0; font-size: 12px; margin-top: auto; line-height: 1.45; }
+.fit .foot + .foot { margin-top: -12px; }
 
 /* ── 보정 ── */
 .progress { background: var(--surface); border-radius: 20px; padding: 18px 16px; }
@@ -447,12 +497,21 @@ a.btn { display: flex; align-items: center; justify-content: center; text-decora
 .devicon { width: 56px; height: 56px; border-radius: 16px; background: var(--surface); display: grid; place-items: center; color: var(--sleep); flex: none; }
 .devicon svg.i { width: 30px; height: 30px; }
 .devhead .name { font-size: 20px; font-weight: 600; }
-.devtest {
-  border-radius: 16px; padding: 14px 16px; box-shadow: inset 0 0 0 1.5px var(--line);
-  background-image: repeating-linear-gradient(135deg, transparent 0 10px, color-mix(in srgb, var(--line) 35%, transparent) 10px 11px);
+.fit .devhead { gap: 12px; }
+.fit .devicon { width: 46px; height: 46px; border-radius: 14px; }
+.fit .devicon svg.i { width: 26px; height: 26px; }
+.fit .devhead .name { font-size: 18px; line-height: 1.3; }
+/* 기기 맨 아래: 연결 해제와 작은 테스트 도구 버튼을 한 줄에 둔다 */
+.devfoot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: auto; }
+.devfoot .btn { width: auto; min-height: 40px; padding: 0 16px; font-size: 14px; }
+.devfoot .btn.danger { box-shadow: inset 0 0 0 1px var(--line); background: none; }
+.devtest-btn {
+  display: inline-flex; align-items: center; gap: 6px; border: 0; cursor: pointer;
+  padding: 6px 12px; min-height: 32px; border-radius: 999px; font-size: 12px; color: var(--muted);
+  background: none; box-shadow: inset 0 0 0 1px var(--line);
 }
-.devtest summary { font-weight: 600; font-size: 14px; list-style: none; display: flex; justify-content: space-between; align-items: center; cursor: pointer; min-height: 28px; }
-.devtest summary::-webkit-details-marker { display: none; }
+.sheet .devtest-body { max-height: 60dvh; overflow-y: auto; }
+.sheet .devtest-body .tl:first-child { margin-top: 4px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .chip { padding: 8px 12px; min-height: 36px; border: 0; border-radius: 999px; background: var(--surface); font-size: 13px; cursor: pointer; }
 .chip.on { background: var(--sleep); color: var(--btn-ink); }

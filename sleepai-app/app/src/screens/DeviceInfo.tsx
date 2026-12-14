@@ -5,7 +5,7 @@ import { clearPending } from '../pendingSettings';
 import { hm, STATE_TEXT } from '../format';
 import { Icon } from '../icons';
 import type { BoardInfo, BoardState, Status } from '../types';
-import { OfflineNote, Row, Screen } from '../ui';
+import { OfflineNote, Row, Screen, Sheet } from '../ui';
 
 const STATES: BoardState[] = ['AWAY', 'IN_BED_AWAKE', 'ASLEEP', 'SENSOR_ERROR'];
 
@@ -29,6 +29,7 @@ export default function DeviceInfo() {
   const [info, setInfo] = useState<BoardInfo | null>(() => cached<BoardInfo>('/info'));
   const [st, setSt] = useState<Status | null>(() => cached<Status>('/status'));
   const [note, setNote] = useState<string | null>(null);
+  const [test, setTest] = useState(false);
 
   const load = async () => {
     try { setInfo(await board.info()); setSt(await board.status()); } catch { /* 마지막 값 유지 */ }
@@ -99,43 +100,48 @@ export default function DeviceInfo() {
         </div>
       </section>
 
-      <div className="list">
-        <button className="li danger" onClick={disconnect}>연결 해제</button>
+      <div className="devfoot">
+        <button className="btn danger" onClick={disconnect}>연결 해제</button>
+        {/* 보드 서버(--dev)의 상태를 바꿔 화면 반응을 확인한다. 실제 앱에는 들어가지 않는 영역이라 작은 버튼으로만 둔다 */}
+        <button className="devtest-btn" onClick={() => setTest(true)}>테스트 도구</button>
       </div>
 
-      {/* 가짜 보드 서버의 상태를 바꿔 화면 반응을 확인한다. 실제 앱에는 들어가지 않는 영역 */}
-      <details className="devtest">
-        <summary>테스트 도구 <span className="small muted">프로토타입 전용</span></summary>
-        <div className="tl">현재 상태{st && `, 지금: ${STATE_TEXT[st.state]}`}</div>
-        <div className="chips">
-          {STATES.map((s) => (
-            <button key={s} className={st?.state === s ? 'chip on' : 'chip'}
-              onClick={() => run('상태 변경', () => dev.setState(s))}>
-              {STATE_TEXT[s]}
-            </button>
-          ))}
-        </div>
-        <div className="tl">알람 울리기</div>
-        <div className="chips">
-          <button className="chip" onClick={() => run('알람 이벤트 발행', () => dev.alarm('goal_met'))}>목표 충족</button>
-          <button className="chip" onClick={() => run('알람 이벤트 발행', () => dev.alarm('deadline'))}>최종 기상 시각</button>
-        </div>
-        <div className="tl">연동</div>
-        <div className="chips">
-          <button className="chip"
-            onClick={() => run('시각 동기 변경', () => dev.flags({ time_synced: !st?.time_synced }))}>
-            시각 동기 {st?.time_synced ? '끊기' : '맞추기'}
-          </button>
-          <button className="chip"
-            onClick={() => run('SmartThings 변경', () => dev.flags({ smartthings_connected: !st?.smartthings_connected }))}>
-            SmartThings {st?.smartthings_connected ? '끊기' : '연결'}
-          </button>
-          <button className="chip" onClick={() => run('토큰 폐기', async () => { await dev.revokeTokens(); await board.status(); })}>
-            토큰 폐기 (401)
-          </button>
-        </div>
-        {note && <p className="tl" role="status">{note}</p>}
-      </details>
+      {test && (
+        <Sheet title="테스트 도구" onClose={() => setTest(false)}>
+          <div className="devtest-body">
+            <div className="tl">현재 상태{st && `, 지금: ${STATE_TEXT[st.state]}`}</div>
+            <div className="chips">
+              {STATES.map((s) => (
+                <button key={s} className={st?.state === s ? 'chip on' : 'chip'}
+                  onClick={() => run('상태 변경', () => dev.setState(s))}>
+                  {STATE_TEXT[s]}
+                </button>
+              ))}
+            </div>
+            <div className="tl">알람 울리기</div>
+            <div className="chips">
+              <button className="chip" onClick={() => run('알람 이벤트 발행', () => dev.alarm('goal_met'))}>목표 충족</button>
+              <button className="chip" onClick={() => run('알람 이벤트 발행', () => dev.alarm('deadline'))}>최종 기상 시각</button>
+            </div>
+            <div className="tl">연동</div>
+            <div className="chips">
+              <button className="chip"
+                onClick={() => run('시각 동기 변경', () => dev.flags({ time_synced: !st?.time_synced }))}>
+                시각 동기 {st?.time_synced ? '끊기' : '맞추기'}
+              </button>
+              <button className="chip"
+                onClick={() => run('SmartThings 변경', () => dev.flags({ smartthings_connected: !st?.smartthings_connected }))}>
+                SmartThings {st?.smartthings_connected ? '끊기' : '연결'}
+              </button>
+              <button className="chip" onClick={() => run('토큰 폐기', async () => { await dev.revokeTokens(); await board.status(); })}>
+                토큰 폐기 (401)
+              </button>
+            </div>
+            {note && <p className="tl" role="status">{note}</p>}
+            <p className="tl">프로토타입 전용, 보드를 --dev로 켰을 때만 동작해요.</p>
+          </div>
+        </Sheet>
+      )}
     </Screen>
   );
 }

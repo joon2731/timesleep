@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { board, cached } from '../api';
 import { dateLabel, fmtMin, hm } from '../format';
 import type { EpochLabel, SessionDetail as Detail } from '../types';
+import { Icon, type IconName } from '../icons';
 import { Loading, OfflineNote, Screen } from '../ui';
 
 const LEGEND: { label: EpochLabel; text: string }[] = [
@@ -34,43 +35,28 @@ export default function SessionDetail() {
   return (
     <Screen title={`${dateLabel(s.date)} ${s.nap ? '낮잠' : '밤잠'}`} back="/history">
       <OfflineNote />
-      <div className="seq">
-        <div><span className="num">{hm(s.bed_in_at)}</span><span className="k">침대 진입</span></div>
-        <div><span className="num">{hm(s.sleep_onset_at)}</span><span className="k">입면 추정</span></div>
-        <div><span className="num">{hm(s.wake_at)}</span><span className="k">기상</span></div>
-      </div>
+      {/* 수면 정보는 같은 모양의 카드로 나란히 보여 준다 */}
+      <div className="cards">
+        <Card k="침대 진입" icon="bed" v={hm(s.bed_in_at)} />
+        <Card k="입면 추정" icon="moon" v={hm(s.sleep_onset_at)} />
+        <Card k="기상" icon="sunrise" v={hm(s.wake_at)} />
+        <Card k="수면" v={clock(s.sleep_minutes)} s={`목표 ${clock(s.goal_minutes)}`} />
+        <Card k="중간 각성" v={`${s.mid_wake_count}회`} s={fmtMin(s.mid_wake_minutes)} />
+        <Card k="판정 없음" v={`${Math.round(s.none_ratio * 100)}%`} s={fmtMin(s.none_minutes)} />
 
-      <section className="sec">
-        <h3>밤사이 상태 (30초 판정)</h3>
-        <Band s={s} />
-        <div className="legend">
-          {LEGEND.map((l) => (
-            <span key={l.label}><i className={`sw ${l.label}`} aria-hidden />{l.text}</span>
-          ))}
-        </div>
-      </section>
+        <section className="card wide">
+          <h3>밤사이 상태 (30초 판정)</h3>
+          <Band s={s} />
+          <div className="legend">
+            {LEGEND.map((l) => (
+              <span key={l.label}><i className={`sw ${l.label}`} aria-hidden />{l.text}</span>
+            ))}
+          </div>
+        </section>
 
-      <div className="stats">
-        <div className="stat">
-          <div className="k">수면</div>
-          <span className="num">{clock(s.sleep_minutes)}</span>
-          <span className="s">목표 {clock(s.goal_minutes)}</span>
-        </div>
-        <div className="stat">
-          <div className="k">중간 각성</div>
-          <span className="num">{s.mid_wake_count}회</span>
-          <span className="s">{fmtMin(s.mid_wake_minutes)}</span>
-        </div>
-        <div className="stat">
-          <div className="k">판정 없음</div>
-          <span className="num">{Math.round(s.none_ratio * 100)}%</span>
-          <span className="s">{fmtMin(s.none_minutes)}</span>
-        </div>
-      </div>
-
-      <section className="sec">
-        <h3>알람</h3>
-        <p className="note">
+        <section className="card wide">
+          <h3>알람</h3>
+          <p>
           {s.alarm ? (
             <>
               <span className="num">{hm(s.alarm.fired_at)}</span>에 울렸어요.{' '}
@@ -80,10 +66,21 @@ export default function SessionDetail() {
               그때까지 <span className="num">{fmtMin(s.alarm.accumulated_sleep_minutes)}</span> 잤어요.
             </>
           ) : '이 수면에는 알람이 없었어요.'}
-        </p>
-      </section>
+          </p>
+        </section>
+      </div>
       <p className="small muted">깬 시간, 부재, 판정 없는 시간은 수면 시간에서 빠져요.</p>
     </Screen>
+  );
+}
+
+function Card(props: { k: string; v: string; s?: string; icon?: IconName }) {
+  return (
+    <div className="card">
+      <span className="k">{props.icon && <Icon name={props.icon} />}{props.k}</span>
+      <span className="num">{props.v}</span>
+      {props.s && <span className="s">{props.s}</span>}
+    </div>
   );
 }
 
