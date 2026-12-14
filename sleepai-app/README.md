@@ -110,7 +110,7 @@ xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Debug \
 - iOS `ios/App/App/Info.plist`에는 로컬 네트워크 HTTP 허용(`NSAppTransportSecurity` → `NSAllowsLocalNetworking`),
   로컬 네트워크 사용 설명(`NSLocalNetworkUsageDescription`), 블루투스 사용 설명(`NSBluetoothAlwaysUsageDescription`)을 넣어 두었다.
   블루투스 설명이 없으면 새 보드 설치 화면에서 앱이 종료된다. iOS 시뮬레이터에서는 블루투스가 안 되므로 실기기로 시험한다.
-- iOS 시뮬레이터에서 `localhost`는 Mac이다. Mac에서 가짜 보드 서버를 켜 두면 기본 주소로 바로 잡힌다.
+- iOS 시뮬레이터에서 `localhost`는 Mac이다. Mac에서 보드 서버를 가짜 밤(`--source fake`)으로 켜 두면 기본 주소로 바로 잡힌다.
 
 ## 네이티브로 붙여야 하는 것
 

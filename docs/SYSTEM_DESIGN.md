@@ -287,7 +287,7 @@ JSON 필드는 프로토타입 초안이다(`app/src/types.ts` = `board/server.p
 | POST /sessions/current/end | 토큰 | Home (새로 추가) |
 | GET /sleep-debt | 토큰 | Coaching |
 | GET · POST · DELETE /calibration | 토큰 | Calibration |
-| /dev/* | 토큰 | 가짜 보드 서버에만 있는 시연용 API. 실제 보드에는 없다 |
+| /dev/* | 토큰 | 시연용 API. 보드 서버를 `--dev`로 켰을 때만 있다 |
 
 ## 부록 B: 변경 이력
 

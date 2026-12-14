@@ -17,7 +17,7 @@ sleep ai 수면감지 시스템. 침대 옆 레이더 센서로 제어보드가 
 | [EXPERIMENT](docs/EXPERIMENT.md) | 개발·검증 순서, 실험과 결과 기록 형식 |
 | [ADR 목록](docs/adr/README.md) | 기술 선택의 상태, 근거, 변경 이력 |
 | [앱 ↔ 보드 연결 계획](docs/APP_BOARD_CONNECTION_PLAN.md) | 앱과 보드 연결 구현 단계 (초안) |
-| [sleepai-app](sleepai-app/README.md) | 앱 프로토타입(React + Capacitor), 가짜 보드 서버, SmartThings Edge Driver |
+| [sleepai-app](sleepai-app/README.md) | 앱 프로토타입(React + Capacitor), 보드 서버, BLE Wi-Fi 설정 서비스, SmartThings Edge Driver |
 | [AI_CONTEXT](AI_CONTEXT.md) | 모든 AI 도구가 공유할 문서 탐색 컨텍스트 |
 | [AGENTS](AGENTS.md) | AI 에이전트의 저장소 작업 규칙 |
 
@@ -25,7 +25,7 @@ sleep ai 수면감지 시스템. 침대 옆 레이더 센서로 제어보드가 
 
 개발환경 제안과 확정 조건은 [ADR-0002](docs/adr/0002-development-environment.md)를 따른다. 개발 PC의 운영체제와 편집기는 자유롭게 선택하되, 통합 확인은 라즈베리파이에서 수행한다.
 
-앱·가짜 보드·SmartThings 드라이버 프로토타입의 실행 방법은 [sleepai-app/README.md](sleepai-app/README.md)에 있다. 아래는 실제 보드 소프트웨어에 대한 내용이다.
+앱·보드 서버·SmartThings 드라이버 프로토타입의 실행 방법은 [sleepai-app/README.md](sleepai-app/README.md)에 있다. 아래는 실제 보드 소프트웨어에 대한 내용이다.
 
 아직 검증된 설치 절차와 실행 진입점은 없다. 아래는 환경 구성 후 따를 순서이며, 지금 실행 가능한 설치 안내로 간주하지 않는다.
 

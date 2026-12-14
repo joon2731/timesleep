@@ -56,7 +56,7 @@
 ## 앱
 
 - 웹(React + TypeScript + Vite)으로 한 번 만들고 Capacitor로 감싸 Android·iOS 앱으로 만든다([ADR-0004](adr/0004-app-framework.md)).
-- 보드 통신은 `app/src/api.ts` 한 곳에, 보드 찾기는 `app/src/discovery.ts` 한 곳에 모은다. 실제 보드가 가짜 보드 서버와 같은 주소·응답 형식을 주면 화면 코드는 그대로 쓴다.
+- 보드 통신은 `app/src/api.ts` 한 곳에, 보드 찾기는 `app/src/discovery.ts` 한 곳에 모은다. 보드 서버(`board/server.py`)가 `app/src/types.ts`와 같은 응답 형식을 주므로 화면 코드는 보드를 바꿔도 그대로 쓴다.
 - 앱에 저장하는 것: 토큰, 마지막 연결 주소, 첫 실행 동의 여부(설계서 3장), 보드의 `device_id`와 호스트 이름(다시 찾기용, [연결 구현 계획](APP_BOARD_CONNECTION_PLAN.md)), 보드 값의 조회용 사본([ADR-0009](adr/0009-app-data-copy.md)), 보드에 아직 반영되지 않은 설정 변경([ADR-0008](adr/0008-offline-settings-edit.md)).
 - 보드 값 사본: 현재 상태·설정·코칭·보정·보드 정보·최근 7/14일 기록과 세션 상세. 앱을 켤 때·다시 연결될 때·앱으로 돌아올 때·5분마다 한 번에 최신화한다(`app/src/sync.ts`). 연결이 끊기거나 집 밖에서는 사본과 받은 시각을 보여 준다. 연결 해제·다른 보드 선택 시 지운다. 원래 규칙(앱은 저장하지 않음)을 바꾼 것이다.
 - 연결이 끊긴 동안에도 수면 설정과 코칭 목표를 바꿀 수 있고, 다음 연결 때 보드에 반영한다. 반영 전까지는 '대기 중'으로 표시한다([ADR-0008](adr/0008-offline-settings-edit.md)).
