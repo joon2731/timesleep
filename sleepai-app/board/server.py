@@ -1,8 +1,7 @@
 # SleepAI 보드 서버
 # 센서 → 30초 판단 → 현재 상태 → 세션·알람·코칭 → SQLite 저장 → 앱·SmartThings용 HTTP API
 #
-# API 형식은 앱 저장소(timesleep)의 sleepai-app/app/src/types.ts = mock-board/server.py와 같다
-# (설계서 부록 A). 앱은 가짜 보드 서버에서 이 서버로 주소만 바꾸면 그대로 동작해야 한다.
+# API 형식은 앱 저장소(timesleep)의 sleepai-app/app/src/types.ts와 같다 (설계서 부록 A).
 #
 # 실행
 #   파이(IWR 센서):    python3 server.py --source iwr            ← iwr_reader.py 완성 후
@@ -59,9 +58,9 @@ def default_model(source, folder="models", sfreq=None):
 # ====================================================================== 1. 설정
 HOST = socket.gethostname()
 CFG = {
-    "DEVICE_ID": os.environ.get("SLEEPAI_DEVICE_ID") or f"sleepai-{HOST}",   # 가짜 보드 서버와 같은 규칙
+    "DEVICE_ID": os.environ.get("SLEEPAI_DEVICE_ID") or f"sleepai-{HOST}",   # wifi-setup/setup_service.py와 같은 규칙
     "NAME": os.environ.get("SLEEPAI_NAME") or f"sleep ai ({HOST})",
-    "API_VERSION": "0.1",                 # 앱 types.ts / 가짜 보드 서버와 같은 값
+    "API_VERSION": "0.1",                 # 앱 types.ts와 같은 값
     "PORT": 8000,                         # 앱 기본 포트 (설계서 2.2)
     "TIMEZONE": "Asia/Seoul",
     "SENSOR_NAME": "IWR6843ISK-ODS",
@@ -110,7 +109,7 @@ CFG = {
     "CALIB_FLOOR_CHECK_SEC": 60,    # 평소에 이 간격으로 빈 침대 값을 다시 보고, 바뀌면 저장
 }
 TZ = ZoneInfo(CFG["TIMEZONE"])
-# 수면 설정 (ADR-0010, 가짜 보드 서버와 같은 형식·기본값).
+# 수면 설정 (ADR-0010 형식·기본값).
 # goal_minutes: 수면 목표 하나. 기록·코칭은 이 값과 비교한다.
 # schedules: 요일별 일정. days는 일어나는 날 기준(0=일 … 6=토), 한 요일은 일정 하나에만.
 #   일정마다 취침 시각·기상 구간·알람. 알람은 그날 계획 수면(취침 → 이른 기상)을 채우면 구간 안에서 깨운다.
@@ -1233,7 +1232,7 @@ def make_handler(board, store, info):
             raise ApiError(404, "없는 경로입니다")
 
         def _dev(self, m, path):
-            """가짜 보드 서버의 시연용 API와 같은 동작. --dev 로 켰을 때만.
+            """시연용 API. --dev 로 켰을 때만.
             보드 자신(SSH로 접속해 sleepai 명령)에서 부르면 토큰 없이, 밖에서는 토큰 필요"""
             if not CFG["DEV_API"]:
                 raise ApiError(404, "없는 경로입니다 (시연용 API는 --dev 로 켜야 해요)")
@@ -1423,7 +1422,7 @@ def main():
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     if not args.no_ssdp:
         try:
-            from ssdp import SSDPResponder                  # 앱 저장소 mock-board/ssdp.py와 같은 파일
+            from ssdp import SSDPResponder
             SSDPResponder(CFG["DEVICE_ID"], args.port, CFG["NAME"]).start()
         except Exception as e:
             print(f"SSDP 시작 안 됨 (SmartThings 자동 검색 불가): {e}")

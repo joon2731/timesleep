@@ -1,6 +1,6 @@
 # board — 실제 보드 서버 (Raspberry Pi 3B + IWR6843ISK-ODS)
 
-`mock-board/`(가짜 보드)와 같은 앱 API를 실제 레이더와 수면 모델로 제공한다. 2026-12-14부터 Pi의 `sleepai-board` 서비스가 이 코드를 돌린다.
+앱 API(`app/src/types.ts`)를 실제 레이더와 수면 모델로 제공한다. 2026-12-14부터 Pi의 `sleepai-board` 서비스가 이 코드를 돌린다.
 
 - 출처: `SleepAI_v6_iwr_patch/best/` (모델 `model_2026-12-13_iwr_20hz`, 기준선 0.45). 정확도는 모의실험 숫자이며 실제 IWR 수면 정답으로 검증되지 않았다.
 - `iwr_sleep_20hz_pad.cfg`: Pi 3 USB 프레임 빠짐 대응 설정(`iwr_reader.py`의 프레임 살리기와 같이 씀).
@@ -9,7 +9,7 @@
 - 설치 보정이 있고 잠든 것 같지 않을 때는 `state` 자체가 3초 창으로 빠르게 바뀐다([ADR-0012](../../docs/adr/0012-quick-presence-when-not-sleepy.md)). 수면 중이거나 마지막 구간이 잠으로 보이면 이전 길 그대로다. 매초 재실 값은 DB 옆 `presence_log/`에 적는다(`--presence-log off`로 끔). 확인: `python test_quick_presence.py`.
 - 침대 칸은 수동 보정을 기준점으로 밤마다 한 칸씩 다듬는다([ADR-0013](../../docs/adr/0013-refine-bed-zone-nightly.md)). 수면이 60분 넘게 쌓인 밤만 쓰고, 거리 칸별 값은 `presence_log/bins_*.csv`에 1분마다 적는다. 확인: `python test_zone_learning.py`.
 - 설치 보정([ADR-0011](../../docs/adr/0011-calibration-lying-only.md)): 누운 상태 90초만 재서 침대 칸을 정하고, 빈 침대 값은 평소에 스스로 잰다. 보정이 있으면 재실을 침대 칸의 흔들림으로 판정하고, 없으면 이전 비율 방식 그대로다. 실제 센서에서 보정 전체를 해 본 적은 없다. 확인: `python test_calibration.py`.
-- 설정은 가짜 보드와 같은 요일별 일정 형식(ADR-0010: `goal_minutes` + `schedules`, `/status`의 `tonight`·`bed_in_at`). 시연용 `/dev/*`는 기본 꺼짐(`--dev`).
+- 설정은 요일별 일정 형식(ADR-0010: `goal_minutes` + `schedules`, `/status`의 `tonight`·`bed_in_at`). 시연용 `/dev/*`는 기본 꺼짐(`--dev`).
 
 ## Pi에 배포
 

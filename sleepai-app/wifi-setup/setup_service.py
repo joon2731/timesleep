@@ -2,7 +2,7 @@
 """sleep ai 처음 설치용 BLE Wi-Fi 설정 서비스 (ADR-0006, 연결 계획 6단계).
 
 보드가 Wi-Fi에 연결돼 있지 않으면 BLE로 광고하고, 앱이 보낸 Wi-Fi 정보로 접속한다.
-가짜 보드 서버(mock-board)와 따로 도는 프로세스라 실제 보드 소프트웨어로 그대로 옮길 수 있다.
+보드 서버(board/)와 따로 도는 프로세스라 실제 보드 소프트웨어로 그대로 옮길 수 있다.
 
   python setup_service.py                 라즈베리파이: Wi-Fi가 없을 때만 광고 (nmcli)
   python setup_service.py --mode always   Wi-Fi가 있어도 광고 (시연·개발)
@@ -31,7 +31,7 @@ KEEP_AFTER_CONNECT_S = 30  # 접속 결과를 앱이 받을 시간
 
 
 def identity() -> dict:
-    # 가짜 보드 서버(mock-board/server.py)와 같은 규칙이어야 앱이 같은 보드로 알아본다
+    # 보드 서버(board/server.py)와 같은 규칙이어야 앱이 같은 보드로 알아본다
     host = socket.gethostname()
     return {
         "device_id": os.environ.get("SLEEPAI_DEVICE_ID") or f"sleepai-{host}",

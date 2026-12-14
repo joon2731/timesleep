@@ -2,7 +2,7 @@
 
 ## 상태와 매핑 원칙
 
-저장 원칙과 상태 값은 [시스템 설계서](SYSTEM_DESIGN.md) 2.4·10장이 기준이다. API의 JSON 필드는 **프로토타입 초안**이며 `sleepai-app/app/src/types.ts`와 `sleepai-app/mock-board/server.py`가 같은 형식을 쓴다. 센서 원시 데이터의 형식은 실물 확인 전이다([HARDWARE](HARDWARE.md)).
+저장 원칙과 상태 값은 [시스템 설계서](SYSTEM_DESIGN.md) 2.4·10장이 기준이다. API의 JSON 필드는 **프로토타입 초안**이며 `sleepai-app/app/src/types.ts`와 `sleepai-app/board/server.py`가 같은 형식을 쓴다. 센서 원시 데이터의 형식은 실물 확인 전이다([HARDWARE](HARDWARE.md)).
 
 센서가 제공하지 않는 값은 생성하거나 0으로 채우지 않는다. 미측정값은 `null`로 표현한다.
 

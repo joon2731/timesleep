@@ -6,13 +6,13 @@
 
 ## 1. 지금 상태
 
-앱 프로토타입 코드는 [`sleepai-app/`](../sleepai-app/README.md)에 있다(`app/`, `mock-board/`, `smartthings-driver/`, `tools/`). 아래 경로는 이 폴더 기준이다.
+앱 프로토타입 코드는 [`sleepai-app/`](../sleepai-app/README.md)에 있다(`app/`, `board/`, `smartthings-driver/`, `tools/`). 아래 경로는 이 폴더 기준이다.
 
 | 구분 | 상태 |
 | --- | --- |
 | 앱 | React + TypeScript + Vite 웹앱. 보드 통신은 `app/src/api.ts` 한 곳. 토큰 인증, 401 → 페어링 화면, 3초 간격 `/events` 조회, 연결 끊김 표시까지 구현됨 |
 | Capacitor | Capacitor 8. `app/ios` 프로젝트 있음(5단계). `app/android`는 없음 |
-| 보드 | 라즈베리파이에서 `mock-board/server.py`(FastAPI, 8000번)가 실제 보드 역할을 함. 센서·수면 판정 없이 SSH `sleepai` 명령으로 상태를 바꿈 |
+| 보드 | 계획 작성 때는 라즈베리파이에서 가짜 보드 서버 `mock-board/server.py`(FastAPI, 8000번)가 보드 역할을 했다. 2026-12-14부터 실제 보드 서버 `board/server.py`가 돌고, 가짜 보드 서버는 삭제했다. SSH `sleepai` 명령은 보드 서버를 `--dev`로 켰을 때 쓴다 |
 | SmartThings | Edge Driver가 SSDP로 보드를 찾아 `client=smartthings`로 페어링하고 `/events`를 조회함. 동작 확인됨 |
 
 비어 있는 것:
@@ -121,7 +121,7 @@
 ## 4. 범위 밖
 
 - **네이티브 알람**(정확한 시각 예약, 백그라운드 실행, 잠금 화면 울림): iOS 방식이 설계서 7.2에서 미결이므로 별도로 진행한다. 무료 Apple ID로는 푸시 알림과 Time Sensitive 알림을 쓸 수 없다는 점을 함께 고려한다.
-- 실제 센서 입력과 수면 판정: 보드 쪽 작업. 이 계획은 지금의 API 형식(`app/src/types.ts` = `mock-board/server.py`)만 맞춘다.
+- 실제 센서 입력과 수면 판정: 보드 쪽 작업. 이 계획은 지금의 API 형식(`app/src/types.ts` = `board/server.py`)만 맞춘다.
 
 ## 5. 정해야 할 것
 

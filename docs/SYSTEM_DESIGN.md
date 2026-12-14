@@ -272,7 +272,7 @@
 
 ## 부록 A: API 목록 `[반영]`
 
-JSON 필드는 프로토타입 초안이다(`app/src/types.ts` = `mock-board/server.py`).
+JSON 필드는 프로토타입 초안이다(`app/src/types.ts` = `board/server.py`).
 
 | 메서드 · 경로 | 인증 | 사용처 |
 |---|---|---|

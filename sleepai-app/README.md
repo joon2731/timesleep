@@ -1,11 +1,11 @@
 # sleep ai 앱 프로토타입
 
-설계서 4장의 화면 10개를 웹(React)으로 만들고, 보드 대신 가짜 보드 서버와 실제 HTTP로 통신한다.
+설계서 4장의 화면 10개를 웹(React)으로 만들고, 보드 서버([`board/`](board/README.md))와 실제 HTTP로 통신한다.
 같은 코드를 Capacitor로 감싸 Android·iOS 앱으로 만든다.
 
 ```
 sleepai-app/
-  mock-board/   가짜 보드 서버 (Python, FastAPI)
+  board/        보드 서버 (Python). 실제 센서 없이 가짜 밤으로도 돌릴 수 있다 — board/README.md
   wifi-setup/   처음 설치용 BLE Wi-Fi 설정 서비스 (Python, bless) — wifi-setup/README.md
   app/          앱 (React + Vite + TypeScript, Capacitor 설정 포함)
 ```
@@ -14,15 +14,17 @@ sleepai-app/
 
 터미널 두 개가 필요하다.
 
-**1. 가짜 보드 서버**
+**1. 보드 서버 (센서 없이 가짜 밤)**
+
+파이썬 패키지는 [board/README.md](board/README.md#pi에-배포)의 목록을 설치한다(scikit-learn은 모델 저장 버전과 같아야 한다).
 
 ```bash
-cd mock-board
-python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn server:app --host 0.0.0.0 --port 8000
+cd board
+python3 server.py --source fake --speed 60 --dev --db ~/sleepai-dev.db
 ```
+
+`--speed 60`은 밤을 60배 빨리 감고, `--dev`는 앱의 테스트 도구와 `tools/sleepai` 명령이 쓰는 `/dev/*` API를 켠다.
+`--db`를 주지 않으면 `board/sleepai.db`에 저장된다(저장소에서 무시되지 않는 파일). 모델을 불러오느라 켜지는 데 1분쯤 걸릴 수 있다.
 
 **2. 앱**
 
@@ -65,18 +67,17 @@ npm run dev
 - **페어링**: 코드 입력 없이 바로 토큰을 받는다. 화면의 '코드 입력 생략' 안내 카드는 시연을 위해 지웠다(2026-12-01). 코드 검사는 연결 계획 2단계에서 붙인다.
 - **기기 찾기**: 웹에서는 mDNS 검색이 안 돼서 마지막 주소, 기본 주소(같은 호스트의 8000번), `<호스트 이름>.local`, 같은 `/24` 대역 훑기, IP 직접 입력 순으로 찾는다(`app/src/discovery.ts`). 보드 호스트 이름 후보는 `VITE_BOARD_HOSTS=이름1,이름2 npm run dev`처럼 넣을 수 있다. 연결이 끊기면 같은 `device_id`의 보드를 다시 찾아 주소를 고친다.
 - **알람**: 울림 화면만 있다. 백그라운드 실행, 소리, 잠금 화면 표시는 없다.
-- **설치 보정**: 누운 상태 한 단계([ADR-0011](../docs/adr/0011-calibration-lying-only.md))를 12초로 줄였고 항상 통과한다. 실제 측정은 실제 보드 서버(`board/`)만 한다.
+- **설치 보정**: 누운 상태 한 단계([ADR-0011](../docs/adr/0011-calibration-lying-only.md))를 보드 서버가 잰다. 가짜 밤(`--source fake`)에서 보정 화면을 끝까지 해 본 결과는 기록되지 않았다.
 - **새 보드 설치(BLE)**: 블루투스로 보드에 Wi-Fi를 알려 준다(ADR-0006, 제안). 아이폰 Safari는 Web Bluetooth가 없어 앱에서만 되고, 크롬은 웹에서도 된다.
   개발 서버에서 `#/wifi-setup?fake=1`로 열면 블루투스 없이 가짜 보드(코드 `123456`, 비밀번호 `sleepai123`)로 화면을 시험할 수 있다. 실제 보드와 BLE로는 아직 시험하지 않았다.
-- **테스트 영역**: DeviceInfo 화면 아래 접힌 "테스트 도구 (프로토타입 전용)"에서 현재 상태 변경, 알람 발행,
-  시각 동기·SmartThings 상태 변경, 토큰 폐기(401)를 눌러볼 수 있다. 서버의 `/dev/*` API를 쓴다.
-- **데이터**: 지난 7일 세션은 서버가 만드는 예시 값이다. 날짜가 바뀌면 오늘 기준(어제까지 7일)으로 다시 만들고, 서버를 다시 켜면 처음으로 돌아간다.
+- **테스트 영역**: DeviceInfo 화면 맨 아래 작은 "테스트 도구" 버튼을 누르면 열리는 시트에서 현재 상태 변경, 알람 발행,
+  시각 동기·SmartThings 상태 변경, 토큰 폐기(401)를 눌러볼 수 있다. 서버의 `/dev/*` API를 쓰므로 보드 서버를 `--dev`로 켜야 한다.
+- **데이터**: 보드 서버가 SQLite(`--db`)에 쌓은 세션만 보인다. 예시 세션은 만들지 않으므로 처음에는 기록이 비어 있다.
 
 ## API 응답 형식
 
 설계서 2.2에는 API별 "주는 정보"만 있어서, JSON 필드는 프로토타입용 초안으로 잡았다.
-`app/src/types.ts`와 `mock-board/server.py`가 같은 형식을 쓴다. 서버를 켠 뒤
-http://localhost:8000/docs 에서 전체 목록을 볼 수 있다.
+`app/src/types.ts`와 `board/server.py`가 같은 형식을 쓴다. 전체 목록은 [시스템 설계서 부록 A](../docs/SYSTEM_DESIGN.md#부록-a-api-목록-반영)에 있다.
 
 수면 추론은 보드에서 한다([ADR-0005](../docs/adr/0005-sleep-inference-location.md)). 앱은 `app/src/api.ts` 한 곳으로만 통신하므로,
 실제 보드가 같은 주소와 응답 형식을 주면 화면 코드는 그대로 쓴다.

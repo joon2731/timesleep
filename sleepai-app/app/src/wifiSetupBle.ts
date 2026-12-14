@@ -88,7 +88,7 @@ export function fakeTransport(): Transport {
           else if (net.secure && m.password !== PASSWORD) {
             reply({ op: 'connect', status: 'failed', ssid: m.ssid, error: 'auth_failed' }, 2000);
           } else {
-            // 연결 후 /info 확인은 같은 컴퓨터의 가짜 보드 서버로 이어진다
+            // 연결 후 /info 확인은 같은 컴퓨터의 보드 서버(board/, --source fake)로 이어진다
             reply({ op: 'connect', status: 'connected', ssid: m.ssid, ip: location.hostname || 'localhost',
               port: 8000, device_id: 'sleepai-fake' }, 2000);
           }

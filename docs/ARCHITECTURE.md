@@ -4,13 +4,12 @@
 
 구조와 인터페이스는 [시스템 설계서](SYSTEM_DESIGN.md) 2·3·10·11장이 기준이다. 이 문서는 요약과 구현 상태만 관리한다.
 
-| 구분 | 구현 상태 (2026-12-01) |
+| 구분 | 구현 상태 (2026-12-14) |
 | --- | --- |
-| 실제 보드 소프트웨어 (센서 수집, 판정, 세션, 알람, SQLite) | 미구현 |
-| 가짜 보드 서버 [`sleepai-app/mock-board`](../sleepai-app/mock-board/server.py) | 있음. 라즈베리파이에서 실제 보드 대신 API를 흉내 낸다. 데이터는 메모리에만 둔다 |
+| 보드 서버 [`sleepai-app/board`](../sleepai-app/board/README.md) (센서 수집, 판정, 세션, 알람, SQLite) | 있음. 2026-12-14부터 Pi의 `sleepai-board` 서비스가 돌린다. 수면 모델 정확도는 실제 IWR 수면 정답으로 검증되지 않았다. 센서 없이 `--source fake`로 앱 개발용 가짜 밤을 돌릴 수 있다. 가짜 보드 서버(`mock-board`)는 2026-12-14 삭제했다 |
 | 앱 [`sleepai-app/app`](../sleepai-app/app) | 웹 프로토타입 + 새 보드 설치 화면. iOS 앱(Capacitor 8) 있음, 아이폰 실기기 설치·sleep1 보드 연결 확인(2026-12-01). Android 프로젝트는 없음 |
 | BLE Wi-Fi 설정 서비스 [`sleepai-app/wifi-setup`](../sleepai-app/wifi-setup/README.md) | 있음(2026-12-01). sleep1 Pi에 설치, 아이폰으로 Wi-Fi 설정 전체 흐름 확인(2026-12-01) ([ADR-0006](adr/0006-wifi-onboarding-ble.md) 제안) |
-| SmartThings Edge Driver [`sleepai-app/smartthings-driver`](../sleepai-app/smartthings-driver/README.md) | 있음. 허브에 설치(2026-11-30), 가짜 보드와 연동 |
+| SmartThings Edge Driver [`sleepai-app/smartthings-driver`](../sleepai-app/smartthings-driver/README.md) | 있음. 허브에 설치(2026-11-30), 가짜 보드(삭제됨)와 연동 확인. 보드 서버(`board/`)와의 연동 확인은 미기록 |
 
 ## 구조
 

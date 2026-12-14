@@ -2,7 +2,7 @@
 
 보드가 Wi-Fi에 연결돼 있지 않으면 BLE로 광고하고, 앱이 보낸 Wi-Fi 정보로 접속한다.
 [ADR-0006](../../docs/adr/0006-wifi-onboarding-ble.md)(Proposed)과 [연결 계획 6단계](../../docs/APP_BOARD_CONNECTION_PLAN.md)의 구현이다.
-가짜 보드 서버(`mock-board`)와 따로 도는 프로세스라 실제 보드 소프트웨어로 그대로 옮길 수 있다.
+보드 서버(`board/`)와 따로 도는 프로세스라 실제 보드 소프트웨어로 그대로 옮길 수 있다.
 
 > **상태 (2026-12-01):** 시제품 보드 sleep1(Pi Zero 2 W, Debian 13 trixie, Python 3.13)에 systemd 서비스로 설치하고, 보드의 Wi-Fi 연결을 끊은 상태에서 아이폰 앱으로 전체 흐름을 확인했다.
 > hello → 페어링 코드 → Wi-Fi 목록(여러 조각 알림) → 접속(KT 공유기 WPA2, 약 1.4초) → 앱이 `/info` 확인 후 페어링으로 이동.

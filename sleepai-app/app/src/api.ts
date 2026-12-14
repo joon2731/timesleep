@@ -1,4 +1,4 @@
-// 보드(또는 가짜 보드 서버)와의 통신을 한곳에 모은다.
+// 보드 서버와의 통신을 한곳에 모은다.
 // 수면 추론도 보드에서 하므로(ADR-0005) 앱이 부르는 곳은 보드 하나다.
 import { useSyncExternalStore } from 'react';
 import type {
@@ -174,7 +174,7 @@ export const board = {
   cancelCalibration: () => api<Calibration>('/calibration', { method: 'DELETE' }),
 };
 
-// ---- 시연용 API. 가짜 보드 서버에만 있고 실제 보드에는 없다.
+// ---- 시연용 API. 보드 서버를 --dev로 켰을 때만 있다.
 
 export const dev = {
   setState: (state: string) => api('/dev/state', { method: 'POST', body: { state } }),

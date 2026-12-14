@@ -1,4 +1,4 @@
-// 보드 API 응답 형식 (프로토타입 초안). 가짜 보드 서버 mock-board/server.py와 맞춘다.
+// 보드 API 응답 형식 (프로토타입 초안). 보드 서버 board/server.py와 맞춘다.
 
 export type BoardState = 'AWAY' | 'IN_BED_AWAKE' | 'ASLEEP' | 'SENSOR_ERROR';
 

@@ -1,4 +1,4 @@
--- SSDP로 같은 Wi-Fi의 sleep ai 보드를 찾는다. 보드는 mock-board/ssdp.py가 응답한다.
+-- SSDP로 같은 Wi-Fi의 sleep ai 보드를 찾는다. 보드는 board/ssdp.py가 응답한다.
 local socket = require "cosock.socket"
 local log = require "log"
 local board = require "board"

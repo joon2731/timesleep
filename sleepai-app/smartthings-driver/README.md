@@ -21,7 +21,7 @@ config.yml                  드라이버 정보, LAN·검색 권한
 profiles/sleepai-board.yml  기기 구성(capability)과 기기 설정(페어링 코드, 보드 주소, 조회 간격)
 src/init.lua                상태 반영, 폴링, 생명주기
 src/board.lua               보드 HTTP 클라이언트
-src/discovery.lua           SSDP 검색 (보드는 mock-board/ssdp.py가 응답)
+src/discovery.lua           SSDP 검색 (보드는 board/ssdp.py가 응답)
 ```
 
 ## 설치 (한 번)
