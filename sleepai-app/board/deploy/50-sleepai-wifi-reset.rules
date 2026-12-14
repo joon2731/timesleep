@@ -1,0 +1,16 @@
+// 보드 서버(사용자 서비스 sleepai-board)가 앱의 '보드 Wi-Fi도 초기화'(POST /network/reset)에서
+// 저장된 Wi-Fi 프로필을 비밀번호 없이 지울 수 있게 한다. 허용하는 것은 NetworkManager 설정 변경 하나뿐이다.
+// 보드 서버를 다른 사용자로 돌리면 아래 "timesleep"을 그 사용자 이름으로 바꾼다.
+//
+// 설치 (Pi에서, sudo 비밀번호 필요):
+//   sudo install -m 644 50-sleepai-wifi-reset.rules /etc/polkit-1/rules.d/
+// 확인 (값이 yes면 됨):
+//   nmcli -t -f PERMISSION,VALUE general permissions | grep settings.modify.system
+// 되돌리기:
+//   sudo rm /etc/polkit-1/rules.d/50-sleepai-wifi-reset.rules
+polkit.addRule(function (action, subject) {
+  if (action.id == "org.freedesktop.NetworkManager.settings.modify.system" &&
+      subject.user == "timesleep") {
+    return polkit.Result.YES;
+  }
+});

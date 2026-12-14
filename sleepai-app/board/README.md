@@ -9,7 +9,7 @@
 - 설치 보정이 있고 잠든 것 같지 않을 때는 `state` 자체가 3초 창으로 빠르게 바뀐다([ADR-0012](../../docs/adr/0012-quick-presence-when-not-sleepy.md)). 수면 중이거나 마지막 구간이 잠으로 보이면 이전 길 그대로다. 매초 재실 값은 DB 옆 `presence_log/`에 적는다(`--presence-log off`로 끔). 확인: `python test_quick_presence.py`.
 - 침대 칸은 수동 보정을 기준점으로 밤마다 한 칸씩 다듬는다([ADR-0013](../../docs/adr/0013-refine-bed-zone-nightly.md)). 수면이 60분 넘게 쌓인 밤만 쓰고, 거리 칸별 값은 `presence_log/bins_*.csv`에 1분마다 적는다. 확인: `python test_zone_learning.py`.
 - 설치 보정([ADR-0011](../../docs/adr/0011-calibration-lying-only.md)): 누운 상태 90초만 재서 침대 칸을 정하고, 빈 침대 값은 평소에 스스로 잰다. 보정이 있으면 재실을 침대 칸의 흔들림으로 판정하고, 없으면 이전 비율 방식 그대로다. 실제 센서에서 보정 전체를 해 본 적은 없다. 확인: `python test_calibration.py`.
-- 네트워크 초기화(`POST /network/reset`, 프로토타입 초안): 앱의 연결 해제에서 '보드 Wi-Fi도 초기화'를 고르면 이 앱의 토큰을 폐기하고, 응답 2초 뒤 `nmcli`로 저장된 Wi-Fi 프로필을 모두 지운다. Wi-Fi가 끊기면 `wifi-setup` 서비스(`--mode auto`)가 BLE 광고를 시작한다. 지우기 전에 `nmcli general permissions`로 권한을 보고, 없으면 409로 이유를 돌려준다. 실제 센서 입력(`iwr`·`mr60`)일 때만 실제로 지우고, `fake`·재생은 흉내만 낸다. 사용자 서비스(`sleepai-board`)에 Wi-Fi 설정 권한이 있는지와 Pi에서 실제로 지워지는지는 아직 확인하지 않았다.
+- 네트워크 초기화(`POST /network/reset`, 프로토타입 초안): 앱의 연결 해제에서 '보드 Wi-Fi도 초기화'를 고르면 이 앱의 토큰을 폐기하고, 응답 2초 뒤 `nmcli`로 저장된 Wi-Fi 프로필을 모두 지운다. Wi-Fi가 끊기면 `wifi-setup` 서비스(`--mode auto`)가 BLE 광고를 시작한다. 지우기 전에 `nmcli general permissions`로 권한을 보고, 없으면 409로 이유를 돌려준다. 실제 센서 입력(`iwr`·`mr60`)일 때만 실제로 지우고, `fake`·재생은 흉내만 낸다. 사용자 서비스는 기본으로 이 권한이 없어서(`settings.modify.system: auth`, sleep1 2026-12-15 확인) [`deploy/50-sleepai-wifi-reset.rules`](deploy/50-sleepai-wifi-reset.rules)를 `/etc/polkit-1/rules.d/`에 설치해야 한다. Pi에서 실제로 지워지는지는 아직 확인하지 않았다.
 - 설정은 요일별 일정 형식(ADR-0010: `goal_minutes` + `schedules`, `/status`의 `tonight`·`bed_in_at`). 시연용 `/dev/*`는 기본 꺼짐(`--dev`).
 
 ## Pi에 배포
@@ -17,6 +17,7 @@
 ```
 ~/sleepai/v6/        ← 이 폴더 내용 (models/ 포함)
 ~/.config/systemd/user/sleepai-board.service   ← deploy/sleepai-board.service
+/etc/polkit-1/rules.d/50-sleepai-wifi-reset.rules ← deploy/50-sleepai-wifi-reset.rules (네트워크 초기화용, sudo로 설치)
 ```
 
 파이썬 패키지: numpy, scipy, scikit-learn **1.10.0**(모델 저장 버전), joblib, pandas, pyserial. 지금은 `~/sleepai_bench/venv`를 쓴다.
