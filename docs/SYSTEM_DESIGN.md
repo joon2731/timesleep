@@ -278,6 +278,7 @@ JSON 필드는 프로토타입 초안이다(`app/src/types.ts` = `board/server.p
 |---|---|---|
 | GET /info | 없음 | DeviceSearch, Pairing, DeviceInfo |
 | POST /pair · DELETE /pair | 발급 시 없음 / 해제 시 토큰 | Pairing, DeviceInfo |
+| POST /network/reset | 토큰 | DeviceInfo의 연결 해제 → '보드 Wi-Fi도 초기화' (프로토타입 초안, 2026-12-15). 토큰을 폐기하고 응답(202) 뒤 보드에 저장된 Wi-Fi를 지워 BLE 설정 모드로 돌린다. 권한이 없으면 409 |
 | GET /status | 토큰 | Home, DeviceInfo |
 | GET /events?after={seq} | 토큰 | 앱 전체(3초 간격), SmartThings Edge Driver |
 | GET /settings · PUT /settings | 토큰 | SleepSettings, Coaching |

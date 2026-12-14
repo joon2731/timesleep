@@ -30,18 +30,40 @@ export default function DeviceInfo() {
   const [st, setSt] = useState<Status | null>(() => cached<Status>('/status'));
   const [note, setNote] = useState<string | null>(null);
   const [test, setTest] = useState(false);
+  const [leaving, setLeaving] = useState<'closed' | 'open' | 'busy'>('closed');
+  const [leaveErr, setLeaveErr] = useState<string | null>(null);
 
   const load = async () => {
     try { setInfo(await board.info()); setSt(await board.status()); } catch { /* 마지막 값 유지 */ }
   };
   useEffect(() => { load(); }, []);
 
-  const disconnect = async () => {
-    try { await board.unpair(); } catch { /* 보드가 꺼져 있어도 앱 쪽 연결 정보는 지운다 */ }
+  const forget = (to: string) => {
     store.token = null;
     clearCached();
     clearPending();
-    nav('/search', { replace: true });
+    nav(to, { replace: true });
+  };
+
+  // 앱에서만 해제: 보드는 지금 Wi-Fi에 그대로 붙어 있다
+  const disconnect = async () => {
+    setLeaving('busy');
+    try { await board.unpair(); } catch { /* 보드가 꺼져 있어도 앱 쪽 연결 정보는 지운다 */ }
+    forget('/search');
+  };
+
+  // 보드 Wi-Fi도 초기화: 보드가 Wi-Fi를 잊고 BLE 설정 모드가 되므로 바로 새 Wi-Fi 설정 화면으로 간다.
+  // 보드가 초기화를 받지 못하면 아무것도 지우지 않고 이유를 보여 준다
+  const resetNetwork = async () => {
+    setLeaving('busy');
+    setLeaveErr(null);
+    try {
+      await board.resetNetwork();
+      forget('/wifi-setup');
+    } catch (e) {
+      setLeaveErr(e instanceof Error ? e.message : '초기화하지 못했어요');
+      setLeaving('open');
+    }
   };
 
   const run = async (label: string, f: () => Promise<unknown>) => {
@@ -101,10 +123,34 @@ export default function DeviceInfo() {
       </section>
 
       <div className="devfoot">
-        <button className="btn danger" onClick={disconnect}>연결 해제</button>
+        <button className="btn danger" onClick={() => { setLeaveErr(null); setLeaving('open'); }}>연결 해제</button>
         {/* 보드 서버(--dev)의 상태를 바꿔 화면 반응을 확인한다. 실제 앱에는 들어가지 않는 영역이라 작은 버튼으로만 둔다 */}
         <button className="devtest-btn" onClick={() => setTest(true)}>테스트 도구</button>
       </div>
+
+      {leaving !== 'closed' && (
+        <Sheet title="연결을 해제할까요?" onClose={() => { if (leaving !== 'busy') setLeaving('closed'); }}>
+          <p>보드의 Wi-Fi 설정도 지울지 골라 주세요.</p>
+          <div className="leave-opts">
+            <button className="leave-opt" disabled={leaving === 'busy'} onClick={disconnect}>
+              <b>앱에서만 해제</b>
+              <span>보드는 지금 Wi-Fi에 그대로 연결돼 있어요. 같은 Wi-Fi에서 다시 찾아 연결할 수 있어요.</span>
+            </button>
+            <button className="leave-opt danger" disabled={leaving === 'busy' || !conn.online} onClick={resetNetwork}>
+              <b>보드 Wi-Fi도 초기화</b>
+              <span>
+                {conn.online
+                  ? '보드가 저장된 Wi-Fi를 모두 지우고 블루투스 설정 모드로 바뀌어요. 이어서 다른 Wi-Fi에 연결할 수 있어요.'
+                  : '보드와 연결돼 있을 때만 할 수 있어요.'}
+              </span>
+            </button>
+          </div>
+          {leaveErr && <p className="small error" role="alert" style={{ marginTop: 10 }}>{leaveErr}</p>}
+          <button className="btn quiet" style={{ marginTop: 8 }} disabled={leaving === 'busy'} onClick={() => setLeaving('closed')}>
+            {leaving === 'busy' ? '해제하는 중…' : '취소'}
+          </button>
+        </Sheet>
+      )}
 
       {test && (
         <Sheet title="테스트 도구" onClose={() => setTest(false)}>

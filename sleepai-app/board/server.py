@@ -98,6 +98,10 @@ CFG = {
     "DEBT_ADD_MIN": 30,
     # 시연용 /dev/* API (앱의 '테스트' 카드·sleepai 명령이 씀). 설계서상 실제 보드에는 없으므로 --dev 로만 켬
     "DEV_API": False,
+    # 앱의 '연결 해제 + 네트워크 초기화'(POST /network/reset)가 보드의 저장된 Wi-Fi를 실제로 지울지.
+    # 실제 센서 입력(iwr·mr60)일 때만 켠다. 가짜 밤·재생으로 개발 PC에서 돌릴 때 PC의 Wi-Fi를 지우지 않게
+    "WIFI_RESET": False,
+    "WIFI_RESET_DELAY_SEC": 2,       # 응답을 보낸 뒤 이만큼 기다렸다 지운다 (지우는 순간 연결이 끊기므로)
     # 저장
     "KEEP_DAYS": 90,
     # 설치 보정 (ADR-0011): 누운 상태 한 번만 잼. 빈 침대 값은 평소에 스스로 잼 (iwr_phase.FloorTracker)
@@ -1090,6 +1094,45 @@ def _hhmm(v):
         return False
 
 
+def _nmcli(*args, timeout=15):
+    return subprocess.run(["nmcli", *args], capture_output=True, text=True, timeout=timeout)
+
+
+def wifi_reset_check():
+    """보드의 저장된 Wi-Fi를 지울 수 있는지 미리 본다. 못 지우면 이유 문자열, 지울 수 있으면 None.
+    지우면 앱과의 연결이 끊겨 결과를 알릴 수 없으므로, 응답하기 전에 권한까지 확인한다."""
+    if not CFG["WIFI_RESET"]:
+        return None                                  # 가짜 밤·재생: 지우는 흉내만 낸다
+    try:
+        r = _nmcli("-t", "-f", "PERMISSION,VALUE", "general", "permissions")
+    except (OSError, subprocess.TimeoutExpired):
+        return "이 보드에는 NetworkManager(nmcli)가 없어요"
+    for line in r.stdout.splitlines():
+        perm, _, value = line.rpartition(":")
+        if perm == "org.freedesktop.NetworkManager.settings.modify.system":
+            return None if value == "yes" else "보드 서버에 Wi-Fi 설정을 바꿀 권한이 없어요"
+    return "보드의 Wi-Fi 설정 권한을 확인하지 못했어요"
+
+
+def wifi_reset_later():
+    """응답을 보낸 뒤 보드에 저장된 Wi-Fi 프로필을 모두 지운다.
+    Wi-Fi가 끊기면 wifi-setup 서비스(--mode auto)가 BLE 광고를 시작해, 앱의 '새 보드 설치'로 다른 망에 붙일 수 있다."""
+    def run():
+        time.sleep(CFG["WIFI_RESET_DELAY_SEC"])
+        if not CFG["WIFI_RESET"]:
+            print("[network] 가짜 입력이라 Wi-Fi는 지우지 않음 (초기화 요청만 받음)")
+            return
+        try:
+            out = _nmcli("-t", "-f", "UUID,TYPE", "connection", "show").stdout
+            uuids = [u for u, _, t in (l.partition(":") for l in out.splitlines()) if t == "802-11-wireless"]
+            for u in uuids:
+                r = _nmcli("connection", "delete", "uuid", u)
+                print(f"[network] Wi-Fi 프로필 {u} 삭제: {'성공' if r.returncode == 0 else r.stderr.strip()}")
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(f"[network] Wi-Fi 초기화 실패: {e}")
+    threading.Thread(target=run, daemon=True).start()
+
+
 def make_handler(board, store, info):
     seen = {}                       # client → 마지막으로 인증된 요청 시각 (SmartThings 연동 표시용)
     fails = {"n": 0, "until": 0.0}  # 페어링 코드 연속 실패
@@ -1191,6 +1234,14 @@ def make_handler(board, store, info):
             if (m, path) == ("DELETE", "/pair"):
                 store.q("UPDATE token SET revoked = ? WHERE hash = ?", (iso(time.time()), token_hash(tok)))
                 return 204, None
+            if (m, path) == ("POST", "/network/reset"):
+                # 연결 해제 + 보드 Wi-Fi 초기화. 이 앱의 토큰을 폐기하고, 응답 뒤 저장된 Wi-Fi를 지운다
+                reason = wifi_reset_check()
+                if reason:
+                    raise ApiError(409, reason)
+                store.q("UPDATE token SET revoked = ? WHERE hash = ?", (iso(time.time()), token_hash(tok)))
+                wifi_reset_later()
+                return 202, {"reset_in_sec": CFG["WIFI_RESET_DELAY_SEC"], "simulated": not CFG["WIFI_RESET"]}
             if (m, path) == ("GET", "/status"):
                 return 200, board.status(st_connected())
             if path == "/settings":
@@ -1380,6 +1431,7 @@ def main():
     ap.add_argument("--dev", action="store_true", help="시연용 /dev/* API 켜기 (앱 '테스트' 카드, sleepai 명령)")
     args = ap.parse_args()
     CFG["DEV_API"] = args.dev
+    CFG["WIFI_RESET"] = args.source in ("iwr", "mr60")
     if args.away_end_min is not None:
         CFG["SESSION_AWAY_END_MIN"] = args.away_end_min
 

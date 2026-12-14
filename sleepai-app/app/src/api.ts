@@ -159,6 +159,8 @@ export const board = {
   info: (base?: string) => api<BoardInfo>('/info', { base, auth: false }),
   pair: () => api<{ token: string }>('/pair', { method: 'POST', body: {}, auth: false }),
   unpair: () => api<void>('/pair', { method: 'DELETE' }),
+  /** 연결 해제 + 보드에 저장된 Wi-Fi 지우기. 보드는 응답 뒤 Wi-Fi를 지우고 BLE 설정 모드로 돌아간다 */
+  resetNetwork: () => api<{ reset_in_sec: number; simulated: boolean }>('/network/reset', { method: 'POST', body: {} }),
   status: () => api<Status>('/status'),
   settings: () => api<Settings>('/settings'),
   saveSettings: (s: Partial<Settings>) => api<Settings>('/settings', { method: 'PUT', body: s }),
